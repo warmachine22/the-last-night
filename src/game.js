@@ -5,6 +5,7 @@ import {
 import { createPresentation, loadArt } from './presentation.js';
 import { clamp } from './world.js';
 import { createAudio } from './audio.js';
+import { drawSlots, mouseLook, screenAim, slotForKey, SCREEN_HEIGHT } from './desktop.js';
 import { createXR } from './xr.js';
 import { formatTime, initials, listScores, loadSettings, rapidSeed, recordRun, saveSettings, SCORE_BUCKETS } from './records.js';
 import { createGunHandling, gunAngle, heldPose, mountedAim, shotgunPumpTravel, toolLayouts } from './held-tools.js';
@@ -15,12 +16,12 @@ import { renderHelpGuide } from './help-guide.js';
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const showPerformance = qs.has('perf');
-const touch = matchMedia('(pointer: coarse)').matches;
+const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const settings = loadSettings();
 const held = new Set(), queued = {};
 const audio = createAudio();
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(69, innerWidth / innerHeight, 0.044, 125);
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.044, 125);
 camera.rotation.order = 'YXZ';
 const rig = new THREE.Group();
 rig.add(camera);
@@ -48,19 +49,25 @@ const presentation = createPresentation(scene, art, layouts);
 const handling = createGunHandling();
 try { renderer.compile(scene, camera); } catch {}
 $('start').disabled = false;
-$('start').textContent = 'Start run';
+$('start').textContent = touch ? 'Play on screen' : 'Play on PC';
 $('build').textContent = 'BUILD ' + BUILD;
 $('status').textContent = '';
+let switchingXR = false;
 void xr.supported().then(ok => {
+  $('switch-vr').hidden = !ok;
+  $('vr-intro').hidden = !ok;
+  $('vr').classList.toggle('primary', ok);
+  $('start').classList.toggle('primary', !ok);
+  if (!ok) $('vr').before($('start'));
   $('vr').disabled = !ok;
   $('vr').title = ok ? 'Enter immersive VR' : 'Open in Quest Browser to enter VR';
-  if(ok) $('vr').classList.add('available');
 });
 
 let phase = 'menu', run = createRun('last-night', { populate: false }), runId = '';
 let resultNote = '', deathMessage = '', pauseReason = '';
 let yaw = 0.20, pitch = -0.026, roomX = 0, roomZ = 0;
 let joystick = { x: 0, y: 0 }, desktopFire = false, touchFire = false, inspectDrag = false, dragDistance = 0;
+let focusHeld = false, focusAmount = 0, lastWheelAt = -Infinity;
 let lastTime, accumulator = 0, hudAt = -1;
 let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, panelKey = '', useMouseDrag = false;
 let quality = 3, perfElapsed = 0, perfFrames = 0, stableWindows = 0, missed = 0, maxFrame = 0, perfSample = null;
@@ -71,6 +78,10 @@ const vertical = new THREE.Vector3(0, 1, 0);
 const text = (id, value) => { $(id).textContent = value; };
 function clearInput() {
   held.clear();
+  focusHeld = false;
+  focusAmount = 0;
+  document.body.classList.remove('focusing');
+  lastWheelAt = -Infinity;
   for (const action of Object.keys(queued)) delete queued[action];
   desktopFire = touchFire = inspectDrag = false;
   joystick = { x: 0, y: 0 };
@@ -97,6 +108,11 @@ function setPhase(next) {
   document.body.classList.toggle('running', running);
   document.body.classList.toggle('inspecting', inspecting);
   $('shell').hidden = phase !== 'menu';
+  const screenOptions = $('pc-settings');
+  screenOptions.open = false;
+  $(phase === 'paused' ? 'pc-pause-settings' : 'pc-menu-settings').append(screenOptions);
+  screenOptions.hidden = touch || isXR;
+  $('slots').hidden = !running || isXR || touch;
   $('hud').hidden = !running || isXR;
   $('touch').hidden = !(running || inspecting) || !touch || isXR;
   $('death-view').hidden = !inspecting || isXR;
@@ -165,7 +181,7 @@ function pause(reason = 'The run is paused.', showMap = false) {
 
 function openMapView() {
   if (phase === 'playing') {
-    pause('Checking field map & inventory.', true);
+    pause('Checking the survival kit.', true);
   } else if (phase === 'paused') {
     mapMode = !mapMode;
     panelKey = '';
@@ -176,9 +192,11 @@ function openMapView() {
 }
 
 function resume() {
-  if (phase !== 'paused') return;
+  if (phase !== 'paused' || switchingXR) return;
   mapMode = false;
   setPhase('playing');
+  run.player.travelX = run.player.travelZ = 0;
+  if (!xr.active) updateHUD(true);
   void audio.unlock();
   pointerLock();
 }
@@ -307,7 +325,7 @@ function cycleDifficulty() {
 let preferences = false, prefIndex = 0;
 const options = [
   ['wristDisplay','Wrist display'], ['visibility','Brighter shadows'], ['reducedFlashes','Reduced flashes'],
-  ['seated','Seated mode'], ['leftHanded','Left-handed tools'], ['laserDot','Laser dot']
+  ['leftHanded','Left-handed tools'], ['laserDot','Laser dot']
 ];
 function togglePreference(){
   const field=document.querySelector('[data-setting="'+options[prefIndex][0]+'"]');
@@ -318,6 +336,11 @@ function togglePreference(){
 
 for (const btn of document.querySelectorAll('[data-panel]')) btn.addEventListener('click', () => showPanel(btn.dataset.panel));
 for (const btn of document.querySelectorAll('[data-back]')) btn.addEventListener('click', () => showPanel('home'));
+function screenLabels() {
+  text('sensitivity-value', settings.sensitivity.toFixed(2) + '×');
+  text('fov-value', settings.fov + '°');
+}
+screenLabels();
 for (const field of document.querySelectorAll('[data-setting]')) {
   const key = field.dataset.setting;
   if (field.type === 'checkbox') field.checked = settings[key]; else field.value = settings[key];
@@ -325,6 +348,7 @@ for (const field of document.querySelectorAll('[data-setting]')) {
     settings[key] = field.type === 'checkbox' ? field.checked : Number(field.value);
     saveSettings(settings);
     if (key === 'volume') audio.setVolume(settings.volume);
+    screenLabels();
   });
 }
 
@@ -371,35 +395,82 @@ $('show-results').addEventListener('click', openResults);
 $('look-around').addEventListener('click', lookAround);
 $('restart').addEventListener('click', () => start());
 $('rematch').addEventListener('click', rematch);
-$('vr').addEventListener('click', async () => {
+async function enterVR() {
+  if (switchingXR || xr.active || !['menu', 'paused'].includes(phase)) return;
+  switchingXR = true;
+  $('vr').disabled = $('switch-vr').disabled = true;
+  const panel = phase === 'paused' ? $('pause') : $('shell');
+  panel.inert = true;
   try {
-    const session = xr.enter(state => { if (state !== 'visible') pause('Headset focus was interrupted.'); });
+    const session = xr.enter(state => {
+      if (state !== 'visible') pause('Headset focus was interrupted.');
+    });
     void audio.unlock();
     await session;
   } catch (error) {
-    text('status', 'VR could not start. Reopen this page in Quest Browser and try again.');
+    const message = 'VR could not start. Check headset access or continue on screen.';
+    if (phase === 'paused') pause(message);
+    else text('status', message);
     console.warn('WebXR session:', error);
+  } finally {
+    switchingXR = false;
+    panel.inert = false;
+    $('vr').disabled = $('switch-vr').disabled = false;
   }
-});
+}
+$('vr').addEventListener('click', enterVR);
+$('switch-vr').addEventListener('click', enterVR);
+
+async function leaveVR() {
+  if (!xr.active || switchingXR) return;
+  switchingXR = true;
+  try {
+    await xr.active.end();
+  } catch {
+    if (xr.active) pause('Use the headset menu to leave VR.');
+  } finally {
+    switchingXR = false;
+  }
+}
 
 renderer.xr.addEventListener('sessionstart', () => {
   document.body.classList.add('xr');
-  xr.reset();
+  const transfer = phase === 'paused';
+  xr.reset(transfer ? yaw : null);
   headTrackedAt = performance.now();
-  showHome();
+  lastTime = undefined;
+  if (transfer) pause('Stand in a clear space. Your run is paused.');
+  else showHome();
 });
+
 renderer.xr.addEventListener('sessionend', () => {
+  const facing = xr.orientation();
   xr.finish();
   document.body.classList.remove('xr');
-  showHome();
+  lastTime = undefined;
+  resizeScreen();
+  if (facing) {
+    yaw = facing.yaw;
+    pitch = clamp(facing.pitch, -1.35, 1.35);
+  }
+  if (phase === 'playing' || phase === 'paused') {
+    pause('Your run is paused. Resume on screen or return to standing VR.');
+  } else if (phase === 'results' || phase === 'inspect') {
+    openResults();
+  } else {
+    showHome();
+  }
 });
 
 const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'toggleBeam', KeyE: 'interact', Space: 'fire' };
 document.addEventListener('keydown', event => {
+  if (xr.active || switchingXR || event.ctrlKey || event.altKey || event.metaKey) return;
   if (phase==='menu' && event.code==='Escape') showPanel('home');
-  if (event.target.matches?.('input, textarea')) return;
+  if (event.code !== 'Escape' && event.target.matches?.('input, textarea')) return;
   if (phase === 'playing') {
     held.add(event.code);
+    const slot = slotForKey(event.code);
+    if (slot && !event.repeat) queued.slot = slot;
     if (keyboard[event.code] && !event.repeat) queued[keyboard[event.code]] = true;
     if (event.code === 'Escape') pause();
     if ((event.code === 'KeyM' || event.code === 'KeyI') && !event.repeat) openMapView();
@@ -431,13 +502,29 @@ window.addEventListener('blur', () => {
   if (!xr.active && phase === 'playing') pause('The game window lost focus.');
 });
 
-function look(dx, dy, sensitivity = 0.00215) {
-  yaw += dx * sensitivity;
-  pitch = clamp(pitch - dy * sensitivity, -1.35, 1.35);
+function look(dx, dy, touchSpeed) {
+  const speed = touchSpeed ? { x: touchSpeed, y: touchSpeed } : mouseLook(settings, focusAmount);
+  yaw += dx * speed.x;
+  pitch = clamp(pitch - dy * speed.y, -1.35, 1.35);
 }
 
-canvas.addEventListener('pointerdown', e => {
-  if (xr.active || touch || e.button !== 0) return;
+canvas.addEventListener('wheel', e => {
+  if (xr.active || touch || phase !== 'playing' || e.ctrlKey || !e.deltaY) return;
+  e.preventDefault();
+  if (e.timeStamp - lastWheelAt < 95) return;
+  lastWheelAt = e.timeStamp;
+  queued.cycleWeapon = Math.sign(e.deltaY);
+}, { passive: false });
+canvas.addEventListener('contextmenu', e => { if (phase === 'playing') e.preventDefault(); });
+// Mouse events report individual buttons even while another button is held down.
+canvas.addEventListener('mousedown', e => {
+  if (xr.active || touch) return;
+  if (e.button === 2 && phase === 'playing') {
+    focusHeld = true;
+    document.body.classList.add('focusing');
+    return;
+  }
+  if (e.button !== 0) return;
   if (phase === 'inspect') { inspectDrag = true; return; }
   if (phase !== 'playing') return;
   if (!useMouseDrag && document.pointerLockElement !== canvas) {
@@ -448,7 +535,11 @@ canvas.addEventListener('pointerdown', e => {
   dragDistance = 0;
   if (!useMouseDrag) queued.fire = true;
 });
-document.addEventListener('pointerup', e => {
+document.addEventListener('mouseup', e => {
+  if (e.button === 2) {
+    focusHeld = false;
+    document.body.classList.remove('focusing');
+  }
   if (e.button !== 0) return;
   if (phase === 'playing' && useMouseDrag && desktopFire && dragDistance < 7) queued.fire = true;
   desktopFire = false;
@@ -505,17 +596,29 @@ $('touch-fire').addEventListener('pointerdown', e => {
 });
 $('touch-fire').addEventListener('lostpointercapture', () => { touchFire = false; });
 
-function desktopView() {
+function screenProjection(dt) {
+  focusAmount = THREE.MathUtils.damp(focusAmount, focusHeld ? 1 : 0, 18, dt);
+  const fov = settings.fov * (1 - .22 * focusAmount);
+  if (Math.abs(camera.fov - fov) > .001) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function desktopView(lead) {
   const p = run.player;
   rig.rotation.set(0, 0, 0);
-  rig.position.set(p.x, p.y, p.z);
-  camera.position.set(0, 1.63, 0);
+  // Blend the last fixed movement step at the display refresh rate, as for the actors.
+  const lag = lead == null || phase !== 'playing' ? 0 : STEP - clamp(lead, 0, STEP);
+  rig.position.set(p.x - p.travelX * lag, p.y, p.z - p.travelZ * lag);
+  camera.position.set(0, SCREEN_HEIGHT, 0);
   camera.rotation.set(pitch, -yaw, 0);
   camera.updateWorldMatrix(true, false);
   const view = { position: camera.getWorldPosition(new THREE.Vector3()), quaternion: camera.getWorldQuaternion(new THREE.Quaternion()) };
   const sign = settings.leftHanded ? -1 : 1;
+  const scale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(69 / 2));
   const hold = (x, y, z, a, b) => ({
-    position: camera.localToWorld(new THREE.Vector3(x, y, z)),
+    position: camera.localToWorld(new THREE.Vector3(x * scale, y * scale, z)),
     quaternion: view.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(a, b, 0))),
   });
   const span = touch ? 0.19 : 0.236;
@@ -526,8 +629,9 @@ function desktopView() {
   } };
 }
 
-function trackedView(stereo, lead = 0) {
-  const p = run.player, view = stereo ? xr.sync(p) : desktopView();
+function trackedView(stereo, lead) {
+  const p = run.player, view = stereo ? xr.sync(p) : desktopView(lead);
+  lead ??= 0;
   const kind = p.weapon, layout = layouts[kind];
   view.tracking.weapon = heldPose(view.tracking.weapon, stereo);
   view.tracking.lamp = heldPose(view.tracking.lamp, stereo);
@@ -536,7 +640,8 @@ function trackedView(stereo, lead = 0) {
   view.tracking = handling.resolve(view.tracking, layout, view.view, settings, stereo, calibrating,
     lead, rig.quaternion, pumpTravel);
   view.tracking.pumpTravel = pumpTravel;
-  view.aim = mountedAim(view.tracking.weapon, layout, view.view);
+  const pointing = mountedAim(view.tracking.weapon, layout, view.view);
+  view.aim = stereo ? pointing : screenAim(view.view, pointing.origin);
   view.beam = mountedAim(view.tracking.lamp, layouts.flashlight, view.view);
   return view;
 }
@@ -545,7 +650,7 @@ function desktopInput() {
   const x = Number(held.has('KeyD') || held.has('ArrowRight')) - Number(held.has('KeyA') || held.has('ArrowLeft')) + joystick.x;
   const y = Number(held.has('KeyS') || held.has('ArrowDown')) - Number(held.has('KeyW') || held.has('ArrowUp')) + joystick.y;
   return {
-    yaw, pitch, moveX: Math.cos(yaw) * x - Math.sin(yaw) * y,
+    yaw, pitch, eyeHeight: SCREEN_HEIGHT, moveX: Math.cos(yaw) * x - Math.sin(yaw) * y,
     moveZ: Math.sin(yaw) * x + Math.cos(yaw) * y,
     walk: held.has('ShiftLeft') || held.has('ShiftRight') || (touch && Math.hypot(joystick.x, joystick.y) < 0.48),
     fireHeld: (!useMouseDrag && desktopFire) || touchFire || held.has('Space'),
@@ -595,6 +700,7 @@ function updateHUD(force = false) {
   if (!force && run.time < hudAt) return;
   hudAt = run.time + 0.07;
   const p = run.player;
+  if (!touch && !xr.active) drawSlots($('slots'), p);
   text('clock', formatTime(run.time));
   text('hud-parts', 'WAVE ' + run.wave.number + '  /  ' + run.arenaShift.room.name.toUpperCase());
   text('weapon-name', GUNS[p.weapon].name.toUpperCase());
@@ -665,7 +771,7 @@ function xrUI(sample, trackedView) {
       menu: {
         title: 'Survive the night',
         lines: [
-          'Endless waves    /    ' + sizeLabel,
+          'Standing VR    /    ' + sizeLabel,
           'Six gates. Every 30 seconds the walls shift.',
           'Walk over upgrades. Grip to take gear.',
           'Y opens your kit. B cycles equipment.',
@@ -680,7 +786,7 @@ function xrUI(sample, trackedView) {
           `Kills: ${run.player.kills}   ·   Ammo: ${run.player.ammo}/${run.player.equippedReserve}   ·   Wave ${run.wave.number} · ${run.rules.name}`,
         ],
         hint: sample.weaponTracked ? 'TRIGGER  ·  RESUME' : 'CONNECT WEAPON CONTROLLER',
-        second: 'B · KIT    A · ANGLE    X · END RUN',
+        second: 'B · KIT    A · ANGLE    GRIP · EXIT VR    X · END RUN',
       },
       angle: {
         title: 'Gun Angle',
@@ -786,9 +892,10 @@ function frame(now, xrFrame) {
           }
         } else if (phase === 'menu' && sample.pause) preferences=true;
         else if (phase === 'menu' && sample.menuDifficulty) cycleDifficulty();
+        else if (phase === 'paused' && !mapMode && sample.interact) void leaveVR();
         else if (phase === 'paused' && !mapMode && sample.menuDifficulty) showHome();
         else if (phase === 'paused' && sample.toggleMap) openMapView();
-        else if (phase === 'paused' && sample.pause) resume();
+        else if (phase === 'paused' && sample.pause && sample.weaponTracked) resume();
         else if (!mapMode && sample.reload) { calibrating = true; panelKey = ''; }
         else if (phase === 'menu' && sample.fire && sample.tracked) start();
         else if (phase === 'paused' && sample.fire && sample.weaponTracked) resume();
@@ -817,6 +924,7 @@ function frame(now, xrFrame) {
 
   const dt = Math.min(0.09, elapsed);
   measure(elapsed, stereo);
+  if (!stereo) screenProjection(dt);
   if (stereo && phase === 'playing') {
     const kind = run.player.weapon;
     const tracking = { weapon: heldPose(sample?.tools.weapon, true), lamp: heldPose(sample?.tools.lamp, true) };
@@ -845,20 +953,18 @@ function frame(now, xrFrame) {
       vertical.clone().applyQuaternion(view.view.quaternion), run);
   }
 
-  if (phase === 'playing' && !stereo) {
-    const point = view.aim.origin.clone().addScaledVector(view.aim.ray, 27).project(camera);
-    $('crosshair').style.left = (point.x + 1) * 50 + '%';
-    $('crosshair').style.top = (1 - point.y) * 50 + '%';
-    updateHUD();
-  }
+  if (phase === 'playing' && !stereo) updateHUD();
   xrUI(sample, view);
   renderer.render(scene, camera);
 }
 
-window.addEventListener('resize', () => {
+function resizeScreen() {
+  if (xr.active) return;
+  camera.fov = settings.fov;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-});
+}
+window.addEventListener('resize', resizeScreen);
 renderer.setAnimationLoop(frame);
 setPhase('menu');

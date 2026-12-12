@@ -6,7 +6,9 @@ const scoresKey = 'thelastnight.scores.v1';
 const settingsKey = 'thelastnight.settings.v1';
 const defaults = {
   leftHanded: false,
-  seated: false,
+  sensitivity: 1,
+  fov: 69,
+  invertY: false,
   reducedFlashes: false,
   visibility: false,
   wristDisplay: true,
@@ -52,6 +54,8 @@ export function loadSettings() {
   for (const key of Object.keys(defaults)) {
     if (typeof value?.[key] === typeof defaults[key]) settings[key] = value[key];
   }
+  settings.sensitivity = Math.max(0.25, Math.min(3, settings.sensitivity));
+  settings.fov = Math.round(Math.max(60, Math.min(85, settings.fov)));
   settings.volume = Math.max(0, Math.min(1, settings.volume));
   settings.initials = initials(settings.initials);
   settings.gunPitch = gunAngle(settings.gunPitch);

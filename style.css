@@ -59,7 +59,32 @@ button:hover:not(:disabled) {background:#383232;border-color:#ffffffaa}
 .hero #start:before {content:"";border-left:11px solid;border-block:7px solid transparent}
 .hero #vr {width:165px}
 #vr svg {width:23px;height:23px}
-#vr.available {background:#ede8e0;color:#181819}
+#vr:disabled {cursor:default}
+#vr-intro {line-height:1.45;max-width:min(395px,88vw)}
+#pc-settings summary {font-weight:600}
+#pc-settings output {color:#ffb19f;font-family:var(--mono);margin-left:6px}
+#pc-settings .preferences {margin-top:10px}
+#pause .actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#pause .actions button {padding-inline:8px}
+#pause .actions:has(#switch-vr[hidden]) #resume {grid-column:1/-1}
+#slots {position:absolute;bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:12px;
+  font:600 12px var(--mono);color:#c5c0b9;white-space:nowrap}
+#slots span {display:flex;align-items:center;gap:6px}
+#slots kbd {border:1px solid #ffffff70;background:#0f1011a8;padding:4px 6px;line-height:1;border-radius:2px}
+#slots .selected {color:#fff}
+#slots .selected kbd {background:#bf3025;border-color:#ff735e}
+@media(max-width:1020px){#slots{bottom:11%;gap:8px}}
+@media(max-width:650px){#slots span{font-size:0;gap:0}#slots kbd{font-size:11px}}
+@media(pointer:fine) {
+  #crosshair::after {content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:19px;height:19px;background:
+    linear-gradient(#eee9d1,#eee9d1) center top / 2px 4px,
+    linear-gradient(#eee9d1,#eee9d1) center bottom / 2px 4px,
+    linear-gradient(#eee9d1,#eee9d1) left center / 4px 2px,
+    linear-gradient(#eee9d1,#eee9d1) right center / 4px 2px;
+    background-repeat:no-repeat;filter:drop-shadow(0 1px 1px #000)}
+  .focusing #crosshair::after {width:14px;height:14px}
+}
 #vr:disabled {opacity:.74}
 .status {font:12px var(--mono);color:var(--muted);margin-top:8px}
 .status:empty {display:none}

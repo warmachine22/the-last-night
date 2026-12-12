@@ -175,9 +175,12 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
   try {
     saveSettings(null);
     assert.equal(loadSettings().arenaSize, 'grand');
-    saveSettings({ mode: 'arena', arenaSize: 'compact', seated: true });
+    saveSettings({ mode: 'arena', arenaSize: 'compact', seated: true, invertY: true, fov: 180, sensitivity: -2 });
     const prefs = loadSettings();
-    assert.ok(prefs.seated);
+    assert.ok(!Object.hasOwn(prefs, 'seated'));
+    assert.ok(prefs.invertY);
+    assert.equal(prefs.fov, 85);
+    assert.equal(prefs.sensitivity, .25);
     assert.equal(prefs.arenaSize, 'grand');
     saveSettings({ ...prefs, arenaSize: 'compact' });
     assert.equal(loadSettings().arenaSize, 'compact');

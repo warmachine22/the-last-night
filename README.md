@@ -1,6 +1,6 @@
 # The Last Night
 
-A single-player, endless WebXR survival game for Quest Browser. The only game mode is Fight in Tight Space. Each run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24 and 32 m. A saved size takes precedence after the first launch of version 3.
+A single-player, endless survival game built for standing VR on Quest, with a mouse-and-keyboard FPS view on PC. The only game mode is Fight in Tight Space. Each run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24 and 32 m. A saved size takes precedence after the first launch of version 3.
 
 ## A run
 
@@ -10,9 +10,9 @@ Walk over supplies and upgrades. Equipment needs confirmation. Upgrades stack du
 
 The top ten times per size are saved in that browser, with kills breaking ties. Clearing site data clears the records. There is no account, online leaderboard, subscription service or server-side storage.
 
-## Quest
+## Standing Quest VR
 
-Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. The game uses local-floor tracking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
+Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
 
 | In the headset | Control |
 | --- | --- |
@@ -25,10 +25,35 @@ Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch con
 | Switch equipment | B |
 | View the survival kit | Y |
 | Switch between paused panels | B |
+| Leave VR and keep the run paused | Primary grip on the pause menu |
 | End the run without a score | X on the pause menu |
 | After death | Trigger for a new run, grip to replay, A to inspect, Y for home |
 
 Use the flashlight-hand display to check elapsed time, wave, countdown and supplies. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
+
+## PC
+
+Choose **Play on PC**. The same arena, shift timer, enemies, loot, difficulty and scoring rules apply. Adjust sensitivity, inverted mouse Y and vertical field of view in **Settings → PC controls and view** or from the pause menu.
+
+| On screen | Control |
+| --- | --- |
+| Move and look | WASD and mouse |
+| Walk slowly | Hold Shift |
+| Focus the view | Hold right mouse |
+| Flashlight and beam width | F and Q |
+| Pick up gear | E |
+| Cycle equipment | Mouse wheel in either direction, or Tab |
+| Choose a slot | 1–5, in pickup order |
+| Survival kit | M or I |
+| Pause | Esc |
+
+Click **Resume** to capture the mouse again after leaving the tab. If the browser denies mouse capture, drag to look. See **Controls** on the title screen for all input options.
+
+## Switch views during a run
+
+In a browser with an immersive WebXR headset connected, pause the PC game and choose **Continue in VR**. Stand in a clear space, then resume in the headset. To switch back, press Y for the kit, B for the pause menu, then use the primary grip to exit VR. The game stays paused until you choose **Resume**. Exiting through the headset system menu also pauses the run.
+
+Switching views uses the current browser tab. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
 
 ## Build and host
 
@@ -47,7 +72,8 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 ## Headset release check
 
-1. Confirm both hands track in seated and standing play. Switch handedness, lower the flashlight to read the timer, and pause and resume with Y.
+1. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower the flashlight to read the timer, and pause and resume with Y.
 2. Play into multiple room changes. Check the countdown, visibility of enemies under low lighting, positional audio at each gate, and movement around newly raised walls.
 3. Check frame pacing at the 18-enemy cap, with overlapping effects and during a shift. The target is 72 Hz, about 13.9 ms per frame. Record the headset model and browser version alongside results.
 4. Check that tracking loss or an interrupted session pauses play. Finish a run, inspect the scene, replay the seed and verify that the best time persists after a page reload.
+5. In a PC browser with WebXR available, pause, switch to VR, resume, then exit VR. Check position, heading, inventory and timer after each switch. Check mouse capture, field of view and quick slots after returning to PC.

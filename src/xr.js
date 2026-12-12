@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { formatTime } from './records.js';
-import { clamp } from './world.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 
 const forward = new THREE.Vector3(0, 0, -1);
@@ -29,7 +28,7 @@ export function questButtons(right, left, leftHanded) {
 }
 
 export function createXR(renderer, scene, rig) {
-  let active = null, offsetYaw = 0, rawView = null, priorView = null, seatedHeight = null;
+  let active = null, offsetYaw = 0, rawView = null, priorView = null, entryYaw = null;
   let domMode = '', turnHeld = false, recoveredAt = 0, angleHeld = false;
   let edges = {}, sources = {}, baseHeight = 1.63, current = null;
   let changeListener;
@@ -130,10 +129,11 @@ export function createXR(renderer, scene, rig) {
       session.updateTargetFrameRate?.(72).catch(() => {});
   }
 
-  function reset() {
+  function reset(facing = null) {
+    entryYaw = facing;
     offsetYaw = 0;
+    turnHeld = false;
     current = rawView = priorView = null;
-    seatedHeight = null;
     domMode = '';
     edges = {}; sources = {};
     angleHeld = false;
@@ -159,10 +159,15 @@ export function createXR(renderer, scene, rig) {
     if (!frame || !active) return null;
     const reference = renderer.xr.getReferenceSpace();
     const view = reference && frame.getViewerPose(reference);
-    if (!view) { current = null; sources = {}; return null; }
+    if (!view) { current = priorView = null; sources = {}; return null; }
     rawView = poseOf(view);
-    if (seatedHeight === null) seatedHeight = rawView.position.y;
-    baseHeight = clamp(rawView.position.y + (settings.seated ? 1.57 - seatedHeight : 0), .62, 2.25);
+    // local-floor already measures eye height. Keep natural standing, leaning and ducking.
+    baseHeight = rawView.position.y;
+    if (entryYaw !== null) {
+      const facing = forward.clone().applyQuaternion(rawView.quaternion);
+      offsetYaw = entryYaw - Math.atan2(facing.x, -facing.z);
+      entryYaw = null;
+    }
     sources = {};
     const supportHand = settings.leftHanded ? 'right' : 'left';
     let supportGrip = null;
@@ -209,6 +214,15 @@ export function createXR(renderer, scene, rig) {
   function heading() {
     const turn = new THREE.Quaternion().setFromAxisAngle(up, -offsetYaw);
     return rawView ? forward.clone().applyQuaternion(rawView.quaternion).applyQuaternion(turn) : forward.clone();
+  }
+
+  function orientation() {
+    if (!rawView) return null;
+    const facing = heading();
+    return {
+      yaw: Math.atan2(facing.x, -facing.z),
+      pitch: Math.atan2(facing.y, Math.hypot(facing.x, facing.z)),
+    };
   }
 
   function sync(p) {
@@ -323,7 +337,7 @@ export function createXR(renderer, scene, rig) {
     if (braced) pulse(sources[leftHand ? 'right' : 'left'], strength * .43);
   }
 
-  return { supported, enter, reset, finish, sample, sync, drawWatch, drawPanel, drawMapPanel, drawPrompt, drawAimPreview, haptic,
+  return { supported, enter, reset, finish, sample, sync, orientation, drawWatch, drawPanel, drawMapPanel, drawPrompt, drawAimPreview, haptic,
     hidePanel() { panel.visible = false; },
     get active() { return active; },
   };

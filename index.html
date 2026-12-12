@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111919">
-  <meta name="description" content="The Last Night — Meta Quest WebXR endless arena survival horror.">
+  <meta name="description" content="The Last Night — Standing Quest VR and PC survival horror in an ever-changing arena.">
   <title>The Last Night</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ee3628' d='M1 22 8 2h4L5 22zm7 0L15 2h4l-7 20zm7 0 6-17h3l-5 17z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
@@ -26,9 +26,10 @@
         <select id="arena-size" aria-label="Arena size"></select>
       </label>
       <div class="actions">
-        <button class="primary" id="start" disabled>Loading…</button>
-        <button id="vr" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5H19Q22 5 22 9V16Q22 19 18 19H16L13 16H11L8 19H5Q2 19 2 16V9Q2 5 5 5Z"/><circle cx="7" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/></svg>Enter VR</button>
+        <button id="vr" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5H19Q22 5 22 9V16Q22 19 18 19H16L13 16H11L8 19H5Q2 19 2 16V9Q2 5 5 5Z"/><circle cx="7" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/></svg>Enter VR</button>
+        <button id="start" disabled>Loading…</button>
       </div>
+      <p id="vr-intro" class="status" hidden>Stand in a clear space with both controllers.</p>
       <p id="status" role="status" class="status">Preparing arena…</p>
       <nav class="menu-links" aria-label="Game menu">
         <button data-panel="controls">Controls</button>
@@ -52,16 +53,7 @@
       <p class="eyebrow">FIELD GUIDE</p>
       <h2 id="controls-title">Controls</h2>
       <div class="controls-grid">
-        <div><h3>Desktop</h3><dl>
-          <dt>Move / Look</dt><dd>WASD / mouse</dd>
-          <dt>Move quietly</dt><dd>Hold Shift</dd>
-          <dt>Fire / Reload</dt><dd>Click or Space / R</dd>
-          <dt>Light / Beam</dt><dd>F / Q</dd>
-          <dt>Equip / Cycle weapon</dt><dd>E / Tab</dd>
-          <dt>Survival Kit</dt><dd>M or I</dd>
-          <dt>Pause</dt><dd>Esc</dd>
-        </dl></div>
-        <div><h3>Quest WebXR</h3><dl>
+        <div><h3>Quest VR · Standing</h3><dl>
           <dt>Move / Snap turn</dt><dd>Left stick / right stick</dd>
           <dt>Creep quietly</dt><dd>Light thumbstick tilt</dd>
           <dt>Fire / Reload</dt><dd>Weapon trigger / right A</dd>
@@ -71,6 +63,18 @@
           <dt>Two-handed aim</dt><dd>Hold offhand grip near barrel</dd>
           <dt>Time / Shift</dt><dd>Glance at your flashlight hand</dd>
           <dt>Pause / Kit</dt><dd>Y opens kit / B switches panels</dd>
+          <dt>Exit VR</dt><dd>Y, then B, then primary grip</dd>
+        </dl></div>
+        <div><h3>PC · Mouse and keyboard</h3><dl>
+          <dt>Move / Look</dt><dd>WASD / mouse</dd>
+          <dt>Focus view</dt><dd>Hold right mouse</dd>
+          <dt>Move quietly</dt><dd>Hold Shift</dd>
+          <dt>Fire / Reload</dt><dd>Click or Space / R</dd>
+          <dt>Light / Beam</dt><dd>F / Q</dd>
+          <dt>Equip / Switch</dt><dd>E / wheel or Tab</dd>
+          <dt>Quick slots</dt><dd>1–5 in pickup order</dd>
+          <dt>Survival Kit</dt><dd>M or I</dd>
+          <dt>Pause</dt><dd>Esc</dd>
         </dl></div>
         <div><h3>Touch</h3><dl>
           <dt>Move / Look</dt><dd>Left stick / drag right side</dd>
@@ -97,12 +101,21 @@
       <div class="preferences">
         <label><span>Left-handed tools<small>Weapon in the left hand</small></span><input type="checkbox" data-setting="leftHanded"></label>
         <label><span>VR wrist display<small>Time, wave, ammo and countdown on your flashlight hand</small></span><input type="checkbox" data-setting="wristDisplay"></label>
-        <label><span>Seated VR<small>Calibrate standing eye height from your seated position</small></span><input type="checkbox" data-setting="seated"></label>
         <label><span>Reduced flashes<small>Dim weapon flashes and impact effects</small></span><input type="checkbox" data-setting="reducedFlashes"></label>
         <label><span>Brighter night<small>Lift the darkest shadows slightly</small></span><input type="checkbox" data-setting="visibility"></label>
         <label><span>Laser dot<small>Gold on lit vital spots, gray on armor, white on cover.</small></span><input type="checkbox" data-setting="laserDot"></label>
         <label><span>Volume</span><input type="range" min="0" max="1" step=".05" data-setting="volume"></label>
         <label><span>Score initials</span><input id="initials" maxlength="3" autocomplete="off" spellcheck="false" value="YOU"></label>
+      </div>
+      <div id="pc-menu-settings">
+        <details id="pc-settings" class="gun-settings">
+          <summary>PC controls and view</summary>
+          <div class="preferences">
+            <label><span>Mouse sensitivity <output id="sensitivity-value"></output></span><input type="range" min="0.25" max="3" step="0.05" data-setting="sensitivity"></label>
+            <label><span>Vertical field of view <output id="fov-value"></output></span><input type="range" min="60" max="85" step="1" data-setting="fov"></label>
+            <label><span>Invert mouse Y</span><input type="checkbox" data-setting="invertY"></label>
+          </div>
+        </details>
       </div>
       <details class="gun-settings">
         <summary>Gun Angle</summary>
@@ -128,6 +141,7 @@
       <div id="light-meter"><small id="light-text">WIDE · 100%</small><div class="battery-track"><i id="charge"></i></div></div>
       <div class="hud-right"><small>ARMOR</small><strong class="pips" id="armor" aria-label="No armor">◇</strong></div>
     </div>
+    <div id="slots" hidden></div>
     <div id="crosshair" aria-hidden="true"></div>
     <div id="notice" aria-live="polite"></div>
     <div id="offer" hidden></div>
@@ -155,11 +169,13 @@
     <div class="sheet">
       <p class="eyebrow">BLACKWATER</p>
       <h2 id="pause-title">Paused</h2>
-      <p class="note" id="pause-note">The run is paused.</p>
+      <p class="note" role="status" id="pause-note">The run is paused.</p>
+      <div id="pc-pause-settings"></div>
       <div class="actions">
         <button class="primary" id="resume">Resume</button>
+        <button id="switch-vr" hidden>Continue in VR</button>
         <button id="open-map">Survival Kit</button>
-        <button id="quit">Main menu</button>
+        <button id="quit">End run</button>
       </div>
     </div>
   </section>

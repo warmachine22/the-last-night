@@ -10,7 +10,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.0.0';
+export const BUILD = '3.1.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -544,7 +544,7 @@ export function shoot(run, aim) {
   if (run.status !== 'playing' || p.cooldown > 0 || p.reload) return;
   const o = aim.origin, center = norm(aim.ray);
   const blocked = muzzleCover(world, aim);
-  const flashOrigin = blocked ? rayPoint(blocked.point, blocked.ray, -0.045) : o;
+  const flashOrigin = blocked ? rayPoint(blocked.point, blocked.ray, -0.045) : (aim.effectOrigin ?? o);
 
   if (!p.ammo) {
     if (startReload(run)) return;
@@ -716,10 +716,13 @@ function equipWeapon(player, weapon) {
   player.cooldown = Math.max(player.cooldown, 0.25);
 }
 
-function cycleWeapon(run) {
+function selectSlot(run, slot, cycle) {
   const p = run.player, weapons = Object.keys(p.magazines);
   if (weapons.length < 2) return;
-  const next = weapons[(weapons.indexOf(p.weapon) + 1) % weapons.length];
+  const step = cycle === -1 ? -1 : 1;
+  const next = slot != null ? weapons[slot - 1]
+    : weapons[(weapons.indexOf(p.weapon) + step + weapons.length) % weapons.length];
+  if (!next || next === p.weapon) return;
   equipWeapon(p, next);
   emit(run, 'weaponSwitch', { weapon: next });
 }
@@ -1148,7 +1151,7 @@ export function stepRun(run, input = {}, dt = STEP) {
   }
 
   if (input.reload) startReload(run);
-  if (input.cycleWeapon) cycleWeapon(run);
+  if (input.slot != null || input.cycleWeapon) selectSlot(run, input.slot, input.cycleWeapon);
   inspectFlashlights(run, input);
 
   // Continuous infinite flashlight charge (never depletes; toggle on/off or wide/focus anytime)
