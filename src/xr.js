@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { formatTime } from './records.js';
 import { clamp } from './world.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 
@@ -22,7 +23,7 @@ export function questButtons(right, left, leftHanded) {
     toggleBeam: button(left, 4),
     pause: button(left, 5),
     menuDifficulty: button(left, 4),
-    menuMode: button(right, 5),
+
     toggleMap: button(right, 5),
   };
 }
@@ -52,7 +53,57 @@ export function createXR(renderer, scene, rig) {
     new THREE.MeshBasicMaterial({ map: promptTexture, transparent: true, toneMapped: false, depthWrite: false }));
   scene.add(prompt);
   prompt.visible = false;
+  const cover = new Image();
+  cover.src = new URL('./assets/art/intake.webp', import.meta.url).href;
   let promptText = '';
+
+  // The display follows the support hand. Let the player lower it out of sight.
+  const readout = document.createElement('canvas');
+  readout.width = 384;
+  readout.height = 144;
+  const dial = readout.getContext('2d');
+  const dialTexture = new THREE.CanvasTexture(readout);
+  dialTexture.colorSpace = THREE.SRGBColorSpace;
+  dialTexture.generateMipmaps = false;
+  dialTexture.minFilter = THREE.LinearFilter;
+  const watch = new THREE.Mesh(new THREE.PlaneGeometry(.166, .06225),
+    new THREE.MeshBasicMaterial({ map: dialTexture, fog: false, toneMapped: false }));
+  watch.visible = false;
+  scene.add(watch);
+  let lastReading = '';
+  function drawWatch(run, hand, view) {
+    watch.visible = !!(hand && view && hand.position.y < view.position.y - .1 &&
+      hand.position.distanceToSquared(view.position) > .09);
+    if (!watch.visible) return;
+    watch.position.copy(hand.position);
+    watch.position.y += .093;
+    watch.lookAt(view.position);
+    const p = run.player;
+    const time = formatTime(run.time);
+    const nextWave = run.wave.intermission > 0;
+    const wait = Math.ceil(run.wave.intermission || run.arenaShift.nextAt - run.time);
+    const counter = (nextWave ? 'NEXT ' : 'SHIFT ') + wait + 's';
+    const rounds = p.reload ? 'RELOADING' : p.ammo + ' / ' + p.equippedReserve;
+    const key = [time, run.wave.number, counter, rounds, p.armor].join('|');
+    if (lastReading === key) return;
+    lastReading = key;
+    dial.fillStyle = '#0a0d0f';
+    dial.fillRect(0, 0, 384, 144);
+    dial.fillStyle = wait <= 3 ? '#ff5437' : '#93d4cd';
+    dial.fillRect(0, 0, 6, 144);
+    dial.font = 'bold 31px monospace';
+    dial.fillText(counter, 195, 116, 180);
+    dial.fillStyle = '#eedcc9';
+    dial.font = 'bold 49px monospace';
+    dial.fillText(time, 18, 60, 161);
+    dial.font = 'bold 33px monospace';
+    dial.fillText('WAVE ' + run.wave.number, 195, 56, 169);
+    dial.font = 'bold 30px monospace';
+    dial.fillText(rounds, 18, 115, 159);
+    dial.fillStyle = p.armor ? '#96e3ff' : '#483d3a';
+    dial.fillRect(352, 28, 13, 32);
+    dialTexture.needsUpdate = true;
+  }
 
   async function supported() {
     return !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
@@ -86,7 +137,7 @@ export function createXR(renderer, scene, rig) {
     domMode = '';
     edges = {}; sources = {};
     angleHeld = false;
-    panel.visible = prompt.visible = false;
+    panel.visible = prompt.visible = watch.visible = false;
     recoveredAt = performance.now();
   }
 
@@ -123,7 +174,7 @@ export function createXR(renderer, scene, rig) {
     const right = sources.right?.gamepad, left = sources.left?.gamepad;
     const gunSource = sources[settings.leftHanded ? 'left' : 'right'];
     const handed = gunSource?.gamepad;
-    const gp = questButtons(right, left, settings.leftHanded, Boolean(p.offhand));
+    const gp = questButtons(right, left, settings.leftHanded);
     const pressed = {};
     for (const key of Object.keys(gp)) pressed[key] = gp[key] && !edges[key];
     edges = gp;
@@ -191,13 +242,24 @@ export function createXR(renderer, scene, rig) {
     }
     panel.visible = true;
     ctx.clearRect(0, 0, 1024, 597);
-    ctx.fillStyle = '#141f1eef'; ctx.fillRect(0, 0, 1024, 597);
-    ctx.strokeStyle = '#a0aa8d'; ctx.lineWidth = 4; ctx.strokeRect(22, 22, 980, 553);
-    ctx.fillStyle = '#bdc8a8'; ctx.font = '27px monospace'; ctx.fillText('THE LAST NIGHT', 70, 89);
-    ctx.fillStyle = '#ede8d6'; ctx.font = 'bold 78px sans-serif'; ctx.fillText(title, 64, 198, 885);
-    ctx.font = '34px sans-serif';
-    lines.slice(0,4).forEach((line, i) => ctx.fillText(line, 70, 278+i*46, 878));
-    ctx.fillStyle = '#bdcca0'; ctx.font = 'bold 30px monospace'; ctx.fillText(hint, 70, 494, 878);
+    ctx.fillStyle = '#0f1011f5'; ctx.fillRect(0, 0, 1024, 597);
+    const home = page === 'menu' && cover.naturalWidth > 0;
+    if (home) {
+      ctx.drawImage(cover, 0, 0, 1024, 597);
+      const fade = ctx.createLinearGradient(0, 0, 1024, 0);
+      fade.addColorStop(0, '#060709ff');
+      fade.addColorStop(.55, '#060709ee');
+      fade.addColorStop(1, '#06070933');
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 0, 1024, 597);
+    }
+    ctx.strokeStyle = '#cc3f32'; ctx.lineWidth = 4; ctx.strokeRect(22, 22, 980, 553);
+    ctx.fillStyle = '#ff6653'; ctx.font = '27px monospace'; ctx.fillText(home ? 'BLACKWATER    /    ENDLESS SURVIVAL' : 'THE LAST NIGHT', 70, 89);
+    ctx.fillStyle = '#ede8d6'; ctx.font = '86px Anton, sans-serif';
+    ctx.fillText(home ? 'THE LAST NIGHT' : title.toUpperCase(), 66, 205, home ? 570 : 880);
+    ctx.font = home ? '30px sans-serif' : '34px sans-serif';
+    lines.slice(0,4).forEach((line, i) => ctx.fillText(line, 70, 278+i*46, home ? 612 : 878));
+    ctx.fillStyle = '#ff735e'; ctx.font = 'bold 30px monospace'; ctx.fillText(hint, 70, 494, 878);
     if (second) { ctx.font = '23px monospace'; ctx.fillText(second, 70, 530, 878); }
     map.needsUpdate = true;
   }
@@ -221,14 +283,14 @@ export function createXR(renderer, scene, rig) {
     if (text !== promptText) {
       promptText = text;
       promptContext.clearRect(0, 0, 640, 96);
-      promptContext.fillStyle = '#18231be7'; promptContext.fillRect(0,0,640,96);
+      promptContext.fillStyle = '#121212e8'; promptContext.fillRect(0,0,640,96);
       promptContext.font = 'bold 25px monospace'; promptContext.fillStyle = '#e7e8cf';
       promptContext.textAlign = 'center'; promptContext.fillText(text, 320, 59, 602);
       promptTexture.needsUpdate = true;
     }
     const face = heading().setY(0).normalize();
     prompt.position.copy(view.position).addScaledVector(face, 1.2);
-    prompt.position.y -= .48;
+    prompt.position.y -= .37;
     prompt.rotation.y = Math.atan2(-face.x, -face.z);
     prompt.visible = true;
   }
@@ -261,7 +323,7 @@ export function createXR(renderer, scene, rig) {
     if (braced) pulse(sources[leftHand ? 'right' : 'left'], strength * .43);
   }
 
-  return { supported, enter, reset, finish, sample, sync, drawPanel, drawMapPanel, drawPrompt, drawAimPreview, haptic,
+  return { supported, enter, reset, finish, sample, sync, drawWatch, drawPanel, drawMapPanel, drawPrompt, drawAimPreview, haptic,
     hidePanel() { panel.visible = false; },
     get active() { return active; },
   };

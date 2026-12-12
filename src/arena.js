@@ -252,7 +252,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
   // Picks unoccupied multi-cube formations (2, 3, or 4 consecutive blocks / L-shapes)
   // while leaving tiles under the player, any zombie, or doorway openings completely clear
   // and pre-validating full room reachability so raised blocks never partition the arena.
-  function shiftLayout(occupants = [], initial = false) {
+  function shiftLayout(occupants = [], initial = false, density = initial ? .24 : .30) {
     const halfTile = cellSize / 2;
     const occupied = new Set();
     const requiredTiles = [];
@@ -276,7 +276,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
     const originTile = requiredTiles[0] || nearestWalkableTile(0, 0);
     const chosen = new Set();
     const raisePool = tiles.filter(t => t.canRaise && !(initial && t.nearCenter) && !occupied.has(t.id));
-    const budget = Math.max(3, Math.round(raisePool.length * (initial ? 0.22 : 0.30)));
+    const budget = Math.max(3, Math.round(raisePool.length * density));
 
     for (let i = raisePool.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -342,7 +342,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
       } else {
         t.height = t.targetHeight;
       }
-      t.solid = t.height >= 0.45;
+      t.solid = t.targetHeight > 0 || t.height >= 0.45;
     }
     return moving;
   }
@@ -408,13 +408,13 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
           const backT = (apothem + alcoveDepth - (origin.x * f.nx + origin.z * f.nz)) / denom;
           if (backT > t && backT < bestT) {
             bestT = backT;
-            bestKind = 'labWall';
+            bestKind = 'wall';
             bestNormal = { x: -f.nx, y: 0, z: -f.nz };
           }
           continue;
         }
         bestT = t;
-        bestKind = hy > ARENA_DOOR_HEIGHT ? 'labLintel' : 'labWall';
+        bestKind = hy > ARENA_DOOR_HEIGHT ? 'lintel' : 'wall';
         bestNormal = { x: -f.nx, y: 0, z: -f.nz };
       }
     }
@@ -436,7 +436,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
         const hit = rayAABB(origin, ray, tile.x - half, tile.x + half, 0, tile.height, tile.z - half, tile.z + half, bestT);
         if (hit && hit.t < bestT) {
           bestT = hit.t;
-          bestKind = 'labWall';
+          bestKind = 'wall';
           bestNormal = hit.normal;
           break;
         }
@@ -531,7 +531,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
   shiftLayout([{ x: 0, z: 0, radius: cellSize * 1.1 }], true);
   for (const t of tiles) {
     t.height = t.targetHeight;
-    t.solid = t.height >= 0.45;
+    t.solid = t.targetHeight > 0 || t.height >= 0.45;
   }
 
   const raiseTiles = tiles.filter(t => t.canRaise);

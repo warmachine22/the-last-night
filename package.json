@@ -1,9 +1,9 @@
 {
   "name": "the-last-night",
-  "version": "2.6.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "The Last Night — Meta Quest WebXR dark labyrinth survival horror",
+  "description": "The Last Night — endless shifting arena survival horror for Quest WebXR",
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs --dev",

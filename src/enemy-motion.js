@@ -8,22 +8,6 @@ export const HIT_SEGMENTS = [
   [10, 11, 'arm', 'arm'], [11, 12, 'arm', 'arm'], [13, 14, 'leg', 'rightLeg'], [14, 15, 'leg', 'rightLeg'],
 ];
 
-export function legacyEnemyMotion(enemy, windupSeconds) {
-  const gait = (enemy.gait / (Math.PI * 2)) % 1;
-  const attacking = enemy.windup > 0;
-  const attack = attacking ? .94 : enemy.recover > .34 ? .56 * clamp((enemy.recover - .34) / .25, 0, 1) : 0;
-  const hit = Math.min(1 - attack, enemy.stun * 4.8);
-  const stumble = enemy.stumble > 0 ? clamp(1 - enemy.stumble / enemy.stumbleDuration, 0, 1) : 0;
-  const stumbleWeight = (1 - attack - hit) * Math.sin(Math.PI * stumble) ** .56;
-  return [
-    ['Walk', gait, Math.max(0, 1 - attack - hit - stumbleWeight)],
-    ['Stumble', stumble, stumbleWeight],
-    ['Attack', attacking ? .05 + .50 * (1 - enemy.windup / windupSeconds)
-      : .55 + .38 * clamp((1.13 - enemy.recover) / .79, 0, 1), attack],
-    ['Hit', clamp((.15 - enemy.stun) * 5.4, 0, .94), hit],
-  ];
-}
-
 const tau = Math.PI * 2;
 const unitScale = new Vector3(1, 1, 1);
 const cache = new WeakMap(), decoded = new WeakMap();
@@ -68,7 +52,7 @@ export function enemyMotion(enemy, windup) {
       ['Fall' + (enemy.hitFrom || 'Front'), clamp(enemy.fallAge / (kind === 'brute' ? 1.46 : 1.21), 0, 1),
         enemy.fallFrom ? weight : 1]];
   }
-  const idle = [enemy.ambush?.stage === 'holding' ? 'Cover' : 'Idle', (t * .49 + (enemy.id ?? 0)*.37) % 1, 1];
+  const idle = [enemy.hiding ? 'Cover' : 'Idle', (t * .49 + (enemy.id ?? 0)*.37) % 1, 1];
   if (enemy.attackAge !== undefined) {
     const phase = enemy.attackAge * attackContact(kind) / (enemy.attackWindup ?? windup);
     const weight = ease(Math.min(phase * 13, (1 - phase) * 6));
@@ -126,7 +110,7 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
   const rig = ENEMY_RIGS[enemy.kind];
   const motion = enemyMotion(enemy, windup).filter(clip => clip[2] > 0);
   const feet = correct ? enemy.footing : null;
-  const signature = motion.map(clip => clip.join('/')).join(':') + (feet ? '/' + feet.flat().join(',') : '');
+  const signature = (enemy.appearance || '') + motion.map(clip => clip.join('/')).join(':') + (feet ? '/' + feet.flat().join(',') : '');
   let solved = cache.get(enemy);
   if (solved?.signature === signature) return solved;
   const size = rig.bones.length;
@@ -159,6 +143,25 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
     }
     joint.position.set(x*.0001,y*.0001,z*.0001);
     joint.rotation.set(rx,ry,rz,rw).normalize();
+    // Secondary motion is part of the solved pose so collision follows the visible head.
+    if (enemy.appearance && enemy.fallAge === undefined) {
+      const t=enemy.poseTime || 0, g=enemy.gait, alt=enemy.appearance.endsWith('-alt');
+      const breath = Math.sin(t*3.3 + enemy.id);
+      const twitch = Math.pow(Math.max(0,Math.sin(t*2.9 + enemy.id)),12);
+      const weight = enemy.attackAge === undefined ? 1 : .16;
+      const rotate = (x,y,z) => joint.rotation.multiply(q0.set(x*weight,y*weight,z*weight,1).normalize());
+      switch (rig.bones[i]) {
+        case 'Head':
+          if (enemy.kind==='shambler') rotate(alt ? .15 :.04, .09*Math.sin(t*1.7), alt?-.08:.29-.21*twitch);
+          if (enemy.kind==='shrieker') rotate(alt ? .16 :-.07, .16*twitch, .09*Math.sin(g*2));
+          if (enemy.kind==='brute') rotate(.04*breath,alt ? .14 :0, alt ? .11 :-.05);
+          break;
+        case 'Jaw': rotate(.06*breath+(enemy.kind==='shrieker' ? .11 :0),0,0); break;
+        case 'Spine': rotate(.023*breath, .034*Math.sin(g), alt?-.055:.025); break;
+        case 'ForeL': rotate(alt ? .04 :-.22-.09*twitch,0,.025); break;
+        case 'ForeR': rotate(alt?-.26+.12*Math.sin(g):-.06,0,0); break;
+      }
+    }
     joint.matrix.compose(joint.position,joint.rotation,unitScale);
     const parent = rig.parents[i];
     if (parent >= 0) joint.matrix.premultiply(solved.joints[parent].matrix);
@@ -213,8 +216,8 @@ export function updateEnemyFooting(world, enemy, windup, gap) {
   const {rig,joints}=solvedEnemyPose(enemy,windup,false);
   enemy.plantLocks ||= [null,null];
   enemy.footing = ['L','R'].map((side,i) => {
-    const fraction=(phase+(i?(enemy.kind==='shambler'?.43:.5):0))%1;
-    const stance=i&&enemy.kind==='shambler'?.70:.60;
+    const fraction=(phase+(i?(enemy.kind==='shambler' ? .43 :.5):0))%1;
+    const stance=i&&enemy.kind==='shambler' ? .70 :.60;
     if (fraction>=stance) { enemy.plantLocks[i]=null; return null; }
     const ankle=new Vector3().setFromMatrixPosition(joints[rig.bones.indexOf('Foot'+side)].matrix);
     const x=enemy.x-turn*ankle.x+cross*ankle.z, z=enemy.z-cross*ankle.x-turn*ankle.z;

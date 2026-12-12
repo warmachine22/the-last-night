@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111919">
-  <meta name="description" content="The Last Night — Meta Quest WebXR dark labyrinth survival horror.">
+  <meta name="description" content="The Last Night — Meta Quest WebXR endless arena survival horror.">
   <title>The Last Night</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ee3628' d='M1 22 8 2h4L5 22zm7 0L15 2h4l-7 20zm7 0 6-17h3l-5 17z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./game.js"></script>
 </head>
@@ -14,45 +15,32 @@
   <div id="shade" aria-hidden="true"></div>
   <main id="shell">
     <header class="masthead">
-      <strong>THE LAST NIGHT</strong>
-      <span id="build">BUILD 2.6.0</span>
+      <strong><svg viewBox="0 0 36 38" aria-hidden="true"><path d="M18 2 34 11V27L18 36 2 27V11Z M2 11 18 20 34 11 M18 20V36 M10 15V24L18 29 26 24V15M10 7 26 16M26 7 10 16"/></svg> BLACKWATER</strong>
+      <div class="personal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18V9A6 6 0 0 1 6 9ZM6 5H2Q2 13 7 12M18 5H22Q22 13 17 12M12 15V21M7 21H17"/></svg> BEST TIME <b id="best-time">—:—</b></div>
     </header>
     <section class="hero" aria-labelledby="title" id="home">
-      <p class="eyebrow">BLACKWATER LABYRINTH · WEBXR</p>
-      <h1 id="title">THE LAST<br><span>NIGHT</span></h1>
-      <p class="lede">Survive pitch-black horror across two modes: escape a sprawling Labyrinth or hold out inside a 6-sided shifting Fight in Tight Space Arena.</p>
-      <label class="difficulty">Game Mode
-        <select id="mode"></select>
-      </label>
-      <label class="difficulty" id="difficulty-row">Difficulty (Maze Size)
-        <select id="difficulty"></select>
-      </label>
-      <label class="difficulty" id="arena-size-row" hidden>Arena Size
-        <select id="arena-size"></select>
+      <p class="eyebrow">Endless survival</p>
+      <h1 id="title">THE LAST <br>NIGHT</h1>
+      <p class="lede">The walls shift. The dead keep coming.<br>How long can you survive?</p>
+      <label class="size">Arena size
+        <select id="arena-size" aria-label="Arena size"></select>
       </label>
       <div class="actions">
-        <button id="start" class="primary" disabled>Generating labyrinth…</button>
-        <button id="vr" disabled>Enter VR</button>
+        <button class="primary" id="start" disabled>Loading…</button>
+        <button id="vr" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5H19Q22 5 22 9V16Q22 19 18 19H16L13 16H11L8 19H5Q2 19 2 16V9Q2 5 5 5Z"/><circle cx="7" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/></svg>Enter VR</button>
       </div>
-      <p id="status" role="status" class="status">Preparing game assets…</p>
+      <p id="status" role="status" class="status">Preparing arena…</p>
       <nav class="menu-links" aria-label="Game menu">
-        <button id="help-tab" class="help-highlight" data-panel="help">Field Guide &amp; Wiki</button>
         <button data-panel="controls">Controls</button>
-        <button data-panel="scores">Local scores</button>
+        <button id="help-tab" data-panel="help">Field guide</button>
+        <button data-panel="scores">Records</button>
         <button data-panel="settings">Settings</button>
       </nav>
     </section>
-
     <section class="sheet help-sheet" id="help" hidden aria-labelledby="help-title">
       <div class="help-header">
         <div>
-          <h2 id="help-title" tabindex="-1">Field Guide &amp; Tactical Wiki</h2>
-          <nav aria-label="Guide sections">
-            <a href="#help-layouts">Layouts &amp; Sizes</a>
-            <a href="#help-combat">Damage &amp; AI</a>
-            <a href="#help-inventory">Pickups &amp; Upgrades</a>
-            <a href="#help-levels">Levels 1–20 &amp; Endless</a>
-          </nav>
+          <h2 id="help-title" tabindex="-1">Field guide</h2>
         </div>
         <button data-back>Back to menu</button>
       </div>
@@ -73,7 +61,7 @@
           <dt>Survival Kit</dt><dd>M or I</dd>
           <dt>Pause</dt><dd>Esc</dd>
         </dl></div>
-        <div><h3>Quest 3 WebXR</h3><dl>
+        <div><h3>Quest WebXR</h3><dl>
           <dt>Move / Snap turn</dt><dd>Left stick / right stick</dd>
           <dt>Creep quietly</dt><dd>Light thumbstick tilt</dd>
           <dt>Fire / Reload</dt><dd>Weapon trigger / right A</dd>
@@ -81,7 +69,8 @@
           <dt>Light / Beam</dt><dd>Light trigger / left X</dd>
           <dt>Pick up weapon</dt><dd>Weapon grip</dd>
           <dt>Two-handed aim</dt><dd>Hold offhand grip near barrel</dd>
-          <dt>Pause / Kit</dt><dd>Left Y (Right B switches to Kit)</dd>
+          <dt>Time / Shift</dt><dd>Glance at your flashlight hand</dd>
+          <dt>Pause / Kit</dt><dd>Y opens kit / B switches panels</dd>
         </dl></div>
         <div><h3>Touch</h3><dl>
           <dt>Move / Look</dt><dd>Left stick / drag right side</dd>
@@ -93,9 +82,9 @@
     </section>
 
     <section class="sheet" id="scores" hidden aria-labelledby="scores-title">
-      <p class="eyebrow">EXTRACTION &amp; SURVIVAL RECORDS</p>
+      <p class="eyebrow">SURVIVAL RECORDS</p>
       <h2 id="scores-title">Local scores</h2>
-      <label class="difficulty">Difficulty
+      <label class="difficulty">Arena size
         <select id="score-difficulty"></select>
       </label>
       <div id="score-table"></div>
@@ -107,6 +96,7 @@
       <h2 id="settings-title">Settings</h2>
       <div class="preferences">
         <label><span>Left-handed tools<small>Weapon in the left hand</small></span><input type="checkbox" data-setting="leftHanded"></label>
+        <label><span>VR wrist display<small>Time, wave, ammo and countdown on your flashlight hand</small></span><input type="checkbox" data-setting="wristDisplay"></label>
         <label><span>Seated VR<small>Calibrate standing eye height from your seated position</small></span><input type="checkbox" data-setting="seated"></label>
         <label><span>Reduced flashes<small>Dim weapon flashes and impact effects</small></span><input type="checkbox" data-setting="reducedFlashes"></label>
         <label><span>Brighter night<small>Lift the darkest shadows slightly</small></span><input type="checkbox" data-setting="visibility"></label>
@@ -126,12 +116,12 @@
       </details>
       <button data-back>Done</button>
     </section>
-    <footer class="menu-footer"><span>PROCEDURAL LABYRINTH · FLASHLIGHT &amp; MUZZLE LIGHT</span><span>HEADPHONES RECOMMENDED</span></footer>
+    <footer class="menu-footer"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V12a9 9 0 0 1 18 0V17M3 14H7V21H5Q3 21 3 19ZM21 14H17V21H19Q21 21 21 19Z"/></svg>Headphones recommended</span><span id="build">BUILD 3.0.0</span></footer>
   </main>
 
   <aside id="hud" hidden aria-label="Run status">
     <div class="hud-top">
-      <div><small>ELAPSED</small><strong id="clock">00:00</strong><small id="hud-parts">STANDARD (64 M)</small></div>
+      <div><small>ELAPSED</small><strong id="clock">00:00</strong><small id="hud-parts">WAVE 1</small></div>
       <div class="hud-right"><small id="weapon-name">SERVICE PISTOL</small><strong id="rounds">12 <em>/ 20</em></strong></div>
     </div>
     <div class="hud-bottom">
@@ -148,7 +138,7 @@
     <div><strong id="death-view-reason"></strong><small id="death-view-controls"></small></div>
     <button id="show-results">Results</button>
   </aside>
-  <p id="radio-reply" hidden role="status"></p>
+
 
   <div id="touch" hidden aria-label="Touch controls">
     <div id="look-pad"></div>
@@ -163,7 +153,7 @@
 
   <section id="pause" class="overlay" hidden aria-labelledby="pause-title">
     <div class="sheet">
-      <p class="eyebrow">BLACKWATER LABYRINTH</p>
+      <p class="eyebrow">BLACKWATER</p>
       <h2 id="pause-title">Paused</h2>
       <p class="note" id="pause-note">The run is paused.</p>
       <div class="actions">

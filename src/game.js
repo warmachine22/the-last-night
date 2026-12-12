@@ -8,14 +8,13 @@ import { createAudio } from './audio.js';
 import { createXR } from './xr.js';
 import { formatTime, initials, listScores, loadSettings, rapidSeed, recordRun, saveSettings, SCORE_BUCKETS } from './records.js';
 import { createGunHandling, gunAngle, heldPose, mountedAim, shotgunPumpTravel, toolLayouts } from './held-tools.js';
-import { ARENA_SIZES, DIFFICULTIES, MODES } from './difficulty.js';
+import { ARENA_SIZES } from './difficulty.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 import { renderHelpGuide } from './help-guide.js';
 
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const showPerformance = qs.has('perf');
-const ESCAPE_REPLY = 'Perimeter exit breached. You made it out of the labyrinth alive.';
 const touch = matchMedia('(pointer: coarse)').matches;
 const settings = loadSettings();
 const held = new Set(), queued = {};
@@ -43,18 +42,19 @@ const canvas = renderer.domElement;
 canvas.tabIndex = -1;
 const xr = createXR(renderer, scene, rig);
 
-const art = await loadArt(false);
+const art = await loadArt();
 const layouts = toolLayouts(art);
 const presentation = createPresentation(scene, art, layouts);
 const handling = createGunHandling();
 try { renderer.compile(scene, camera); } catch {}
 $('start').disabled = false;
-$('start').textContent = touch ? 'Start on this screen' : 'Enter the Labyrinth';
+$('start').textContent = 'Start run';
 $('build').textContent = 'BUILD ' + BUILD;
 $('status').textContent = '';
 void xr.supported().then(ok => {
   $('vr').disabled = !ok;
-  if (!ok) $('vr').title = 'Immersive VR is available in compatible headset browsers';
+  $('vr').title = ok ? 'Enter immersive VR' : 'Open in Quest Browser to enter VR';
+  if(ok) $('vr').classList.add('available');
 });
 
 let phase = 'menu', run = createRun('last-night', { populate: false }), runId = '';
@@ -62,15 +62,13 @@ let resultNote = '', deathMessage = '', pauseReason = '';
 let yaw = 0.20, pitch = -0.026, roomX = 0, roomZ = 0;
 let joystick = { x: 0, y: 0 }, desktopFire = false, touchFire = false, inspectDrag = false, dragDistance = 0;
 let lastTime, accumulator = 0, hudAt = -1;
-let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, replyUntil = 0, panelKey = '', useMouseDrag = false;
+let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, panelKey = '', useMouseDrag = false;
 let quality = 3, perfElapsed = 0, perfFrames = 0, stableWindows = 0, missed = 0, maxFrame = 0, perfSample = null;
 const perfTimes = [];
 let aimHit = null, shotgunFiredAt = -Infinity, calibrating = false, mapMode = false;
 const direction0 = new THREE.Vector3(0, 0, -1);
 const vertical = new THREE.Vector3(0, 1, 0);
 const text = (id, value) => { $(id).textContent = value; };
-const objective = 'Use your flashlight & gunfire carefully. Headshot zombies or escape the perimeter EXIT.';
-
 function clearInput() {
   held.clear();
   for (const action of Object.keys(queued)) delete queued[action];
@@ -88,19 +86,20 @@ function renderMapOverlay() {
 
 function setPhase(next) {
   phase = next;
+  document.body.classList.toggle('paused', next==='paused');
+  document.body.classList.toggle('results', next==='results');
   calibrating = false;
+  preferences = false;
   if (next !== 'paused') mapMode = false;
   handling.reset(run.player.weapon, !!xr.active);
   panelKey = '';
   const running = phase === 'playing', inspecting = phase === 'inspect', isXR = !!xr.active;
   document.body.classList.toggle('running', running);
   document.body.classList.toggle('inspecting', inspecting);
-  document.body.classList.toggle('extracting', phase === 'extracting');
   $('shell').hidden = phase !== 'menu';
   $('hud').hidden = !running || isXR;
   $('touch').hidden = !(running || inspecting) || !touch || isXR;
   $('death-view').hidden = !inspecting || isXR;
-  $('radio-reply').hidden = phase !== 'extracting' || isXR;
   $('pause').hidden = phase !== 'paused' || mapMode;
   $('inventory-modal').hidden = !(phase === 'paused' && mapMode);
   $('results').hidden = phase !== 'results';
@@ -120,7 +119,7 @@ function pointerLock() {
     const request = canvas.requestPointerLock?.();
     request?.catch?.(() => {
       useMouseDrag = true;
-      setNotice(run.time < 5 ? objective + ' · Drag to look' : 'Click and drag to look', 5);
+      setNotice(run.time < 5 ? 'Survive the night · Drag to look' : 'Click and drag to look', 5);
     });
     if (!canvas.requestPointerLock) useMouseDrag = true;
   } catch { useMouseDrag = true; }
@@ -129,8 +128,6 @@ function pointerLock() {
 function start(seed = rapidSeed()) {
   useMouseDrag = false;
   run = createRun(seed, {
-    mode: settings.mode,
-    difficulty: settings.difficulty,
     arenaSize: settings.arenaSize,
     populate: true,
   });
@@ -149,10 +146,7 @@ function start(seed = rapidSeed()) {
   void audio.unlock();
   setPhase('playing');
   if (!xr.active) pointerLock();
-  const startMsg = run.mode === 'arena'
-    ? '6-sided arena shifts every 30s. Survive the doorway waves & grab upgrades between rounds!'
-    : objective;
-  setNotice(startMsg, 5.5);
+  setNotice('Wave 1   ·   Survive as long as you can', 3);
   updateHUD(true);
 }
 
@@ -195,12 +189,13 @@ function showHome() {
   run = createRun('last-night', { populate: false });
   setPhase('menu');
   showPanel('home');
+  bestTime();
 }
 
 function resultScore() {
   const outcome = recordRun(run, runId, settings.initials);
   const rank = outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
-  const modeTag = run.mode === 'arena' ? `Wave ${run.wave?.number || 1} · ` : '';
+  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · `;
   resultNote = modeTag + run.rules.name + ' · ' + rank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
@@ -210,8 +205,8 @@ function inspectDeath() {
   deathAt = performance.now();
   const { kind, yaw: angle } = run.death;
   const bearing = Math.abs(angle) < 0.60 ? 'ahead' : Math.abs(angle) > 2.35 ? 'behind you' : angle < 0 ? 'on your left' : 'on your right';
-  deathMessage = 'A ' + kind + ' caught you ' + (bearing === 'ahead' ? 'from ahead' : bearing) + '.';
-  fillResults('The light went out.', deathMessage, false);
+  deathMessage = 'The ' + (run.death.name || kind) + ' caught you ' + (bearing === 'ahead' ? 'from ahead' : bearing) + '.';
+  fillResults('Night over', deathMessage);
   $('result-initials').value = settings.initials;
   resultScore();
   const p = run.player;
@@ -219,30 +214,20 @@ function inspectDeath() {
   p.flashlight = true;
   text('death-view-reason', deathMessage);
   text('death-view-controls', touch ? 'Drag to look · Aim with light controls' : 'Drag to look · F / Q for light · Esc for results');
-  lookAround();
+  openResults();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
 
-function fillResults(title, description, escaped) {
+function fillResults(title, description) {
   text('results-title', title);
-  text('result-eyebrow', escaped ? 'ESCAPED THE LABYRINTH' : 'LOST IN THE DARK');
+  text('result-eyebrow', 'WAVE ' + run.wave.number + '   /   ' + run.arenaShift.room.name.toUpperCase());
   text('death-reason', description);
-  text('result-time-label', escaped ? 'ESCAPE TIME' : 'SURVIVED');
+  text('result-time-label', 'SURVIVED');
   text('result-time', formatTime(run.time));
   text('result-kills', run.player.kills);
   text('result-parts', run.metrics.shots);
-  $('look-around').hidden = escaped;
-  $('result-initials').parentElement.hidden = false;
-}
 
-function inspectEscape() {
-  replyUntil = performance.now() + 2600;
-  deathAt = 0;
-  resultScore();
-  text('radio-reply', ESCAPE_REPLY);
-  fillResults('Escaped', ESCAPE_REPLY, true);
-  setPhase('extracting');
-  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  $('result-initials').parentElement.hidden = false;
 }
 
 function lookAround() {
@@ -263,7 +248,7 @@ function showPanel(id) {
     $('help-title').focus({ preventScroll: true });
   }
   if (id === 'scores') {
-    $('score-difficulty').value = settings.mode === 'arena' ? 'arena:' + settings.arenaSize : settings.difficulty;
+    $('score-difficulty').value = 'arena:' + settings.arenaSize;
     showScores();
   }
 }
@@ -281,81 +266,54 @@ function showScores() {
   const table = document.createElement('table');
   table.className = 'records';
   const headings = table.createTHead().insertRow();
-  for (const name of ['#', 'Player', 'Outcome', 'Time', 'Kills']) {
+  for (const name of ['#', 'Player', 'Wave', 'Time', 'Kills']) {
     const cell = document.createElement('th'); cell.scope = 'col'; cell.textContent = name; headings.append(cell);
   }
   const body = table.createTBody();
   for (const [i, row] of items.entries()) {
     const tr = body.insertRow();
-    for (const part of [i + 1, row.initials, row.escaped ? 'Escaped' : 'Fallen', formatTime(row.time), row.kills]) {
+    for (const part of [i + 1, row.initials, row.wave ?? '—', formatTime(row.time), row.kills]) {
       tr.insertCell().textContent = part;
     }
   }
   target.append(table);
 }
 
-const modeOptions = Object.entries(MODES).map(([value, m]) => [value, m.name]);
-const modeSelect = $('mode');
-modeSelect.replaceChildren(...modeOptions.map(([value, label]) => new Option(label, value)));
-modeSelect.value = settings.mode;
-
-const difficultyOptions = Object.entries(DIFFICULTIES).map(([value, level]) => [value, level.name]);
-const diffSelect = $('difficulty');
-diffSelect.replaceChildren(...difficultyOptions.map(([value, label]) => new Option(label, value)));
-diffSelect.value = settings.difficulty;
+function bestTime(){
+  const best = listScores(settings.arenaSize)[0];
+  text('best-time', best ? formatTime(best.time) : '—:—');
+}
+bestTime();
 
 const arenaOptions = Object.entries(ARENA_SIZES).map(([value, level]) => [value, level.name]);
 const arenaSelect = $('arena-size');
 arenaSelect.replaceChildren(...arenaOptions.map(([value, label]) => new Option(label, value)));
 arenaSelect.value = settings.arenaSize;
 
-function syncMenuRows() {
-  const isArena = settings.mode === 'arena';
-  $('difficulty-row').hidden = isArena;
-  $('arena-size-row').hidden = !isArena;
-}
-syncMenuRows();
-
-modeSelect.addEventListener('change', () => {
-  settings.mode = modeOptions[modeSelect.selectedIndex][0];
-  syncMenuRows();
-  panelKey = '';
-  saveSettings(settings);
-});
-diffSelect.addEventListener('change', () => {
-  settings.difficulty = difficultyOptions[diffSelect.selectedIndex][0];
-  panelKey = '';
-  saveSettings(settings);
-});
 arenaSelect.addEventListener('change', () => {
-  settings.arenaSize = arenaOptions[arenaSelect.selectedIndex][0];
+  settings.arenaSize = arenaSelect.value;
+  bestTime();
   panelKey = '';
   saveSettings(settings);
 });
 $('score-difficulty').replaceChildren(...SCORE_BUCKETS.map(([value, label]) => new Option(label, value)));
 $('score-difficulty').addEventListener('change', showScores);
 
-function cycleMode() {
-  const index = modeOptions.findIndex(([value]) => value === settings.mode);
-  settings.mode = modeOptions[(index + 1) % modeOptions.length][0];
-  modeSelect.value = settings.mode;
-  syncMenuRows();
-  panelKey = '';
-  saveSettings(settings);
+function cycleDifficulty() {
+  arenaSelect.selectedIndex=(arenaSelect.selectedIndex+1)%arenaOptions.length;
+  arenaSelect.dispatchEvent(new Event('change'));
 }
 
-function cycleDifficulty() {
-  if (settings.mode === 'arena') {
-    const index = arenaOptions.findIndex(([value]) => value === settings.arenaSize);
-    settings.arenaSize = arenaOptions[(index + 1) % arenaOptions.length][0];
-    arenaSelect.value = settings.arenaSize;
-  } else {
-    const index = difficultyOptions.findIndex(([value]) => value === settings.difficulty);
-    settings.difficulty = difficultyOptions[(index + 1) % difficultyOptions.length][0];
-    diffSelect.value = settings.difficulty;
-  }
-  panelKey = '';
-  saveSettings(settings);
+let preferences = false, prefIndex = 0;
+const options = [
+  ['wristDisplay','Wrist display'], ['visibility','Brighter shadows'], ['reducedFlashes','Reduced flashes'],
+  ['seated','Seated mode'], ['leftHanded','Left-handed tools'], ['laserDot','Laser dot']
+];
+function togglePreference(){
+  const field=document.querySelector('[data-setting="'+options[prefIndex][0]+'"]');
+  field.checked=!field.checked;
+  field.dispatchEvent(new Event('input'));
+  panelKey='';
 }
 
 for (const btn of document.querySelectorAll('[data-panel]')) btn.addEventListener('click', () => showPanel(btn.dataset.panel));
@@ -438,6 +396,7 @@ renderer.xr.addEventListener('sessionend', () => {
 
 const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'toggleBeam', KeyE: 'interact', Space: 'fire' };
 document.addEventListener('keydown', event => {
+  if (phase==='menu' && event.code==='Escape') showPanel('home');
   if (event.target.matches?.('input, textarea')) return;
   if (phase === 'playing') {
     held.add(event.code);
@@ -601,19 +560,18 @@ function handleEvent(batch) {
       setNotice(event.reason, 1.4);
       xr.haptic('dry', settings);
     } else if (event.type === 'pickup') setNotice(event.message, 3.0);
-    else if (event.type === 'extraction') inspectEscape();
     else if (event.type === 'weaponSwitch') setNotice(GUNS[event.weapon].name, 1.25);
-    else if (event.type === 'light' && event.empty) setNotice('Battery depleted. Recharging.', 2.2);
-    else if (event.type === 'hazardStep') {
-      xr.haptic('hazardStep', settings);
-      setNotice(event.quiet ? `Brushed ${event.kind}` : `Stepped in ${event.kind}!`, 1.1);
+    else if (event.type === 'supply') {
+      setNotice(LOOT[event.kind].name + ' nearby', 2);
+    } else if (event.type === 'shiftWarning') {
+      setNotice('Shift in 3 seconds', 2.8);
     } else if (event.type === 'wallBump') {
       xr.haptic('wallBump', settings);
     } else if (event.type === 'earthShift') {
       xr.haptic('earthShift', settings);
-      setNotice('Floor shifting!', 2.2);
+      setNotice(run.arenaShift.room.name + '   /   ' + run.arenaShift.room.hint, 3);
     } else if (event.type === 'waveClear') {
-      setNotice(`Wave ${event.wave} cleared! Gather upgrades & ammo.`, 4.5);
+      setNotice(`Wave ${event.wave} clear   ·   Collect supplies`, 4.5);
     } else if (event.type === 'waveStart') {
       setNotice(`Wave ${event.wave} incoming from the 6 doors!`, 2.8);
     } else if (event.type === 'shot') {
@@ -636,18 +594,17 @@ function perfReport() {
 function updateHUD(force = false) {
   if (!force && run.time < hudAt) return;
   hudAt = run.time + 0.07;
-  const p = run.player, display = Math.ceil(p.battery * 100);
+  const p = run.player;
   text('clock', formatTime(run.time));
-  text('hud-parts', run.mode === 'arena'
-    ? `WAVE ${run.wave?.number || 1} · ${run.rules.name.toUpperCase()}`
-    : run.rules.name.toUpperCase());
+  text('hud-parts', 'WAVE ' + run.wave.number + '  /  ' + run.arenaShift.room.name.toUpperCase());
   text('weapon-name', GUNS[p.weapon].name.toUpperCase());
   const rounds = count => String(count).padStart(2, '0');
   $('rounds').firstChild.textContent = rounds(p.ammo) + ' ';
   $('rounds').lastChild.textContent = '/ ' + p.equippedReserve;
-  const light = (p.flashlight ? p.beam.toUpperCase() : 'RECHARGING') + ' · ' + display + '%';
+  const seconds=Math.ceil(run.wave.intermission || run.arenaShift.nextAt-run.time);
+  const light = (p.flashlight ? p.beam.toUpperCase() : 'OFF') + (run.wave.intermission ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
   text('light-text', light);
-  $('charge').style.transform = 'scaleX(' + p.battery + ')';
+  $('charge').style.transform = 'scaleX(' + (run.arenaShift.nextAt-run.time)/30 + ')';
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));
   $('armor').setAttribute('aria-label', p.armor + ' armor charges');
   text('notice', run.time < noticeUntil ? notice : perfReport());
@@ -663,14 +620,17 @@ function updateHUD(force = false) {
 }
 
 function xrUI(sample, trackedView) {
+  const hand = xr.active && sample && phase === 'playing' && settings.wristDisplay
+    ? trackedView.tracking.support || trackedView.tracking.lamp : null;
+  xr.drawWatch(run, hand, trackedView.view);
   if (!xr.active || !sample || !trackedView.view) {
     xr.drawAimPreview(null);
     return;
   }
-  if (phase === 'inspect' || phase === 'extracting') {
+  if (phase === 'inspect') {
     xr.hidePanel();
     xr.drawAimPreview(null);
-    xr.drawPrompt(phase === 'inspect' ? 'A · RESULTS' : ESCAPE_REPLY, trackedView.view);
+    xr.drawPrompt('A · RESULTS', trackedView.view);
     return;
   }
   if (phase === 'playing') {
@@ -681,7 +641,7 @@ function xrUI(sample, trackedView) {
   }
   xr.drawPrompt('', trackedView.view);
   if (phase === 'paused' && mapMode && !calibrating) {
-    const key = `status:${run.player.weapon}:${run.player.ammo}:${run.player.reserve}:${run.player.kills}`;
+    const key = 'survival-kit';
     if (panelKey !== key) {
       panelKey = key;
       xr.drawMapPanel(run, trackedView.view, 'TRIGGER  ·  RESUME', 'B  ·  PAUSE MENU');
@@ -691,36 +651,36 @@ function xrUI(sample, trackedView) {
   }
   const key = calibrating
     ? 'angle:' + settings.gunPitch + ':' + settings.gunYaw
-    : phase + ':' + sample.tracked + ':' + settings.mode + ':' + settings.difficulty + ':' + settings.arenaSize;
+    : phase + ':' + sample.tracked + ':' + settings.arenaSize + ':' + preferences + ':' + prefIndex;
   if (panelKey !== key) {
     panelKey = key;
-    const isArena = settings.mode === 'arena';
-    const sizeLabel = isArena ? ARENA_SIZES[settings.arenaSize].name : DIFFICULTIES[settings.difficulty].name;
+    const sizeLabel = ARENA_SIZES[settings.arenaSize].name;
     const cards = {
+      preferences: {
+        title:'Comfort',
+        lines:[options[prefIndex][1] + '    /    ' + (settings[options[prefIndex][0]]?'ON':'OFF'),
+          'X  ·  Next setting', 'A  ·  Switch on or off','Y  ·  Back'],
+        hint:'Y  ·  BACK',
+      },
       menu: {
-        title: 'The Last Night',
-        lines: isArena ? [
-          `Mode: Fight in Tight Space (B switches)   ·   Size: ${sizeLabel} (X changes)`,
-          '6-door hexagonal room whose floor cubes shift every 30s — zero cutoffs!',
-          'Infinite bright narrow-cone flashlight + wave gun upgrades, abundant ammo & better guns.',
-          'Survive as many rounds as possible!',
-        ] : [
-          `Mode: Labyrinth Escape (B switches)   ·   ${sizeLabel} (X changes)`,
-          'Infinite bright flashlight + muzzle bloom to reveal fast ambushers.',
-          'Headshots kill regulars (2-3 body). Brutes take 3 head / 6 body. Zombies ambush from behind!',
-          'Manage scarce ammo and escape through the single perimeter EXIT.',
+        title: 'Survive the night',
+        lines: [
+          'Endless waves    /    ' + sizeLabel,
+          'Six gates. Every 30 seconds the walls shift.',
+          'Walk over upgrades. Grip to take gear.',
+          'Y opens your kit. B cycles equipment.',
         ],
         hint: sample.tracked ? 'WEAPON TRIGGER  ·  START' : 'CONNECT BOTH CONTROLLERS',
-        second: 'A  ·  GUN ANGLE      B  ·  MODE      X  ·  SIZE',
+        second: 'A  ·  ANGLE     Y  ·  COMFORT     X  ·  SIZE',
       },
       paused: {
         title: 'Paused',
         lines: [
           pauseReason,
-          `Kills: ${run.player.kills}   ·   Ammo: ${run.player.ammo}/${run.player.equippedReserve}   ·   ${run.mode === 'arena' ? `Wave ${run.wave?.number || 1} · ` : ''}${run.rules.name}`,
+          `Kills: ${run.player.kills}   ·   Ammo: ${run.player.ammo}/${run.player.equippedReserve}   ·   Wave ${run.wave.number} · ${run.rules.name}`,
         ],
         hint: sample.weaponTracked ? 'TRIGGER  ·  RESUME' : 'CONNECT WEAPON CONTROLLER',
-        second: 'B  ·  SURVIVAL KIT      A  ·  GUN ANGLE',
+        second: 'B · KIT    A · ANGLE    X · END RUN',
       },
       angle: {
         title: 'Gun Angle',
@@ -733,17 +693,17 @@ function xrUI(sample, trackedView) {
         second: 'WEAPON GRIP  ·  RESET TO DEFAULT',
       },
       results: {
-        title: run.status === 'escaped' ? 'Escaped' : 'Lost in the dark.',
+        title: 'Night over',
         lines: [
-          run.status === 'escaped' ? ESCAPE_REPLY : deathMessage,
-          formatTime(run.time) + (run.status === 'escaped' ? ' escape time' : ' survived') + '   /   ' + run.player.kills + ' kills',
+          deathMessage,
+          formatTime(run.time) + ' survived' + '   /   ' + run.player.kills + ' kills',
           `${resultNote}`,
         ],
         hint: 'TRIGGER  ·  NEW RUN',
-        second: run.status === 'escaped' ? 'GRIP  ·  SAME SEED' : 'GRIP  ·  SAME SEED      A  ·  LOOK AROUND',
+        second: 'GRIP · SAME SEED    A · LOOK AROUND    Y · MENU',
       },
     };
-    const page = calibrating ? 'angle' : phase;
+    const page = preferences ? 'preferences' : calibrating ? 'angle' : phase;
     xr.drawPanel(page, trackedView.view, cards[page]);
   }
   xr.drawAimPreview(calibrating ? trackedView.aim : null);
@@ -806,7 +766,7 @@ function frame(now, xrFrame) {
   const elapsed = lastTime === undefined ? 0.016 : Math.min(0.5, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
   const stereo = !!xrFrame && !!xr.active;
-  if (phase === 'extracting' && performance.now() >= replyUntil) openResults();
+  if (phase==='menu' && !stereo) return;
   const previous = phase;
   const sample = stereo ? xr.sample(xrFrame, run.player, settings, phase) : null;
 
@@ -814,24 +774,30 @@ function frame(now, xrFrame) {
     if (sample) {
       headTrackedAt = performance.now();
       if (phase === 'menu' || phase === 'paused') {
-        if (calibrating) {
+        if (preferences) {
+          if (sample.pause) preferences=false;
+          else if (sample.menuDifficulty) prefIndex=(prefIndex+1)%options.length;
+          else if (sample.reload) togglePreference();
+        } else if (calibrating) {
           if (sample.fire || sample.pause) { calibrating = false; panelKey = ''; }
           else if (sample.interact) updateGunSettings(0, 0);
           else if (sample.anglePitch || sample.angleYaw) {
             updateGunSettings(settings.gunPitch + sample.anglePitch, settings.gunYaw + sample.angleYaw);
           }
-        } else if (phase === 'menu' && sample.menuMode) cycleMode();
+        } else if (phase === 'menu' && sample.pause) preferences=true;
         else if (phase === 'menu' && sample.menuDifficulty) cycleDifficulty();
+        else if (phase === 'paused' && !mapMode && sample.menuDifficulty) showHome();
         else if (phase === 'paused' && sample.toggleMap) openMapView();
         else if (phase === 'paused' && sample.pause) resume();
-        else if (sample.reload) { calibrating = true; panelKey = ''; }
+        else if (!mapMode && sample.reload) { calibrating = true; panelKey = ''; }
         else if (phase === 'menu' && sample.fire && sample.tracked) start();
         else if (phase === 'paused' && sample.fire && sample.weaponTracked) resume();
       } else if (phase === 'inspect') {
         if (sample.reload) openResults();
         else inspectFlashlights(run, sample);
       } else if (phase === 'results') {
-        if (sample.reload && run.status === 'dead') lookAround();
+        if(sample.pause) showHome();
+        else if (sample.reload && run.status === 'dead') lookAround();
         else if (performance.now() - deathAt > 950) {
           if (sample.fire) start();
           else if (sample.interact) rematch();
@@ -861,7 +827,7 @@ function frame(now, xrFrame) {
   }
 
   const view = trackedView(stereo, accumulator);
-  const active = phase === 'playing', inspecting = phase === 'inspect' || phase === 'extracting', p = run.player;
+  const active = phase === 'playing', inspecting = phase === 'inspect', p = run.player;
   const laser = active && settings.laserDot;
   aimHit = laser && !p.reload && view.aim ? traceAim(run, view.aim) : null;
   const lightsActive = (active || inspecting) && p.flashlight;

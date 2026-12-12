@@ -1,15 +1,16 @@
-import { ARENA_SIZES, arenaSizeKey, DIFFICULTIES, difficultyKey, modeKey } from './difficulty.js';
+import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
+import { CAST, ROOMS, nextRoom, pressure } from './night.js';
 import {
   animatedAnchors, attackContact, attackDirection, burstPhase, BURST_BRAKE, BURST_LOAD, BURST_RUN,
   enemyMotion, HIT_SEGMENTS, hitRadii, strideLength, updateEnemyFooting,
 } from './enemy-motion.js';
-import { MAX_ACTIVE_ZOMBIES, populateWorldRoster, syncActiveRoster } from './horde.js';
+import { MAX_ACTIVE_ZOMBIES, syncActiveRoster } from './horde.js';
 import { ARENA_SHIFT_INTERVAL } from './arena.js';
-import { findMazeStep, MAX_PURSUIT_PLAYER_DIST, MAX_TETHER_FROM_HOME, updateHordeTactics } from './tactics.js';
-import { angleDelta, clamp, createWorld, direction, distance, random, START } from './world.js';
+import { updateHordeTactics } from './tactics.js';
+import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '2.6.0';
+export const BUILD = '3.0.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -21,7 +22,7 @@ export const GUNS = {
 
 // Regular zombies die in 1 headshot or 2-3 body shots (shrieker: 2 body, shambler: 3 body).
 // Brutes require 3 headshots (2 dmg each) or 6 body shots (1 dmg each).
-// Speeds cap up to 3.9 mph (1.74 m/s max, +30% faster).
+// Base movement before the room, elapsed time and wave modifiers.
 export const ENEMIES = {
   shambler: { speed: 0.57, chaseSpeed: 1.38, height: 1.77, width: 0.28, hp: 3, windup: 0.60, reach: 1.19 },
   shrieker: { speed: 0.73, chaseSpeed: 1.74, height: 1.66, width: 0.23, hp: 2, windup: 0.44, reach: 1.16 },
@@ -30,6 +31,9 @@ export const ENEMIES = {
 
 // Infinite flashlight starts at classic balanced cone; optics pickups extend range & intensity.
 export const UPGRADES = {
+  stride: { name: 'Adrenaline', cap: 2, color: '#6ce4be', description: '+6% movement speed' },
+  magnet: { name: 'Scavenger', cap: 2, color: '#abbafe', description: '+0.65 m pickup radius' },
+  ward: { name: 'Second wind', cap: 2, color: '#ffc49a', description: '+0.7 s protection after armor breaks' },
   light: { name: 'Flashlight optics', icon: '☀', cap: 3, color: '#a8d5ff', description: '+22% beam reach & brighter lens' },
   damage: { name: 'Hot loads', icon: '▲', cap: 3, color: '#ff8b70', description: '+damage & impact stagger' },
   pierce: { name: 'Piercing rounds', icon: '»', cap: 2, color: '#ffb36c', description: '+1 target per shot' },
@@ -50,7 +54,6 @@ export const LOOT = {
 };
 
 const POINT = { x: 0, y: 0, z: -1 };
-const RESERVE_MAX = 180;
 const ARENA_RESERVE_MAX = 300;
 const FLARE_RESERVE_MAX = 36;
 export const FLARE_BURN = 18;
@@ -244,7 +247,7 @@ function emit(run, type, data = {}) {
   run.events.push({ type, ...data });
 }
 
-function pickSpawnDoor(run, usedDoors = []) {
+function pickSpawnDoor(run, usedDoors, forceRear) {
   const arena = run.world.arena, p = run.player, wave = run.wave;
   const fwd = direction(p.yaw);
   const scored = arena.faces.map(f => {
@@ -254,25 +257,20 @@ function pickSpawnDoor(run, usedDoors = []) {
     return { id: f.id, lookDot, inFront: lookDot > 0.32 };
   });
 
-  const mostInFront = [...scored].sort((a, b) => b.lookDot - a.lookDot)[0];
-  if (wave && mostInFront && mostInFront.id !== wave.lastFrontDoor) {
-    wave.lastFrontDoor = mostInFront.id;
+  // Vary angles while avoiding spawn camping and unavoidable close encounters.
+  const front = [...scored].sort((a, b) => b.lookDot - a.lookDot)[0];
+  if (wave.lastFrontDoor !== front.id) {
+    wave.lastFrontDoor = front.id;
     wave.frontDoorSpawns = 0;
   }
-
-  // After 2 front spawns while camping a doorway, force subsequent spawns behind/outside player's view
-  const blockFront = Boolean(wave && wave.frontDoorSpawns >= 2);
-  let pool = scored.filter(s => (!blockFront || !s.inFront) && s.lookDot <= 0.25);
-  if (!pool.length) pool = scored.filter(s => !s.inFront);
-  if (!pool.length) pool = scored;
-
-  // Strongly prefer doors behind the player (lowest lookDot) and spread multi-zombie bursts cleanly
-  pool.sort((a, b) => a.lookDot - b.lookDot);
-  const behindSlice = pool.slice(0, Math.max(2, Math.ceil(pool.length * 0.7)));
-  const fresh = behindSlice.filter(s => !usedDoors.includes(s.id));
-  const choices = fresh.length ? fresh : behindSlice;
-  const pick = choices[Math.floor(run.rng() * choices.length)];
-  if (wave && pick.inFront) wave.frontDoorSpawns = (wave.frontDoorSpawns || 0) + 1;
+  const far = scored.filter(s => distance(p, { x: arena.faces[s.id].cx, z: arena.faces[s.id].cz }) > 5);
+  const behind = forceRear || wave.frontDoorSpawns >= 2 || run.rng() < .24 + .41 * pressure(run);
+  let pool = far.filter(s => !behind || s.lookDot <= .25);
+  if (!pool.length) pool = far;
+  const fresh = pool.filter(s => !usedDoors.includes(s.id));
+  if (fresh.length) pool = fresh;
+  const pick = pool[Math.floor(run.rng() * pool.length)];
+  wave.frontDoorSpawns = pick.inFront ? wave.frontDoorSpawns + 1 : 0;
   return pick.id;
 }
 
@@ -283,13 +281,8 @@ function buildWaveQueue(run, waveNum) {
   while (remaining > 0) {
     // Bursts of 1..5 zombies entering through doorways
     const burst = Math.min(remaining, 1 + Math.floor(run.rng() * prof.maxBurst));
-    const entries = [];
-    for (let i = 0; i < burst; i++) {
-      const roll = run.rng();
-      const kind = roll < prof.bruteChance ? 'brute' : roll < prof.bruteChance + prof.shriekerChance ? 'shrieker' : 'shambler';
-      entries.push({ kind });
-    }
-    queue.push(entries);
+    // Choose the actual cast as the gate opens so mid-wave shifts change the mix.
+    queue.push(Array.from({ length: burst }, () => ({})));
     remaining -= burst;
   }
   return { number: waveNum, total: prof.total, spawned: 0, cleared: 0, queue, burstTimer: 0.4, intermission: 0, lastFrontDoor: -1, frontDoorSpawns: 0 };
@@ -298,7 +291,9 @@ function buildWaveQueue(run, waveNum) {
 function spawnWaveRewards(run, clearedWave) {
   const arena = run.world.arena;
   const p = run.player;
-  const spots = arena.openFloorPoints(8);
+  const spots = arena.openFloorPoints(arena.tiles.length)
+    .filter(t => !arena.blocks(t.x, t.z, .32))
+    .sort((a,b) => Math.abs(distance(a,p) - 4) - Math.abs(distance(b,p) - 4)).slice(0, 8);
   let idx = 0;
   const place = (kind, amount = 0) => {
     const pt = spots[idx % spots.length] || { x: 0, z: 0 };
@@ -321,7 +316,7 @@ function spawnWaveRewards(run, clearedWave) {
   else if (clearedWave >= 3 && !Object.hasOwn(p.magazines, 'carbine')) place('carbine');
   else if (p.armor < 1) place('armor1');
 
-  if (p.armor < 1 && clearedWave % 2 === 0) place('armor1');
+  if (p.armor < 1 && clearedWave % 2 === 0 && clearedWave <= 3) place('armor1');
 
   // Guaranteed early flashlight optics + gun upgrades between every wave
   const upgradePool = Object.keys(UPGRADES).filter(u => (p.upgrades[u] || 0) < UPGRADES[u].cap);
@@ -339,21 +334,18 @@ function spawnWaveRewards(run, clearedWave) {
   }
 }
 
-export function createRun(seed = 'last-night', { populate = true, difficulty = 'standard', mode = 'labyrinth', arenaSize = 'medium' } = {}) {
-  const runMode = modeKey(mode);
-  const key = runMode === 'arena' ? arenaSizeKey(arenaSize) : difficultyKey(difficulty);
-  const rules = runMode === 'arena' ? ARENA_SIZES[key] : DIFFICULTIES[key];
-  const world = runMode === 'arena'
-    ? createWorld(seed, { mode: 'arena', diameter: rules.diameter, cellSize: rules.cellSize })
-    : createWorld(seed, { mode: 'labyrinth', mazeSize: rules.mazeSize, ammoScale: rules.ammoScale });
+export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand' } = {}) {
+  const key = arenaSizeKey(arenaSize);
+  const rules = ARENA_SIZES[key];
+  const world = createWorld(seed, rules);
   const upgrades = Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0]));
   const magazines = { pistol: GUNS.pistol.capacities[0], flaregun: GUNS.flaregun.capacities[0] };
 
   const run = {
     seed,
-    mode: runMode,
+    mode: 'arena',
     difficulty: key,
-    arenaSize: runMode === 'arena' ? key : null,
+    arenaSize: key,
     rules,
     world,
     populate,
@@ -370,7 +362,7 @@ export function createRun(seed = 'last-night', { populate = true, difficulty = '
       magazines,
       get ammo() { return this.magazines[this.weapon]; },
       set ammo(value) { this.magazines[this.weapon] = value; },
-      reserve: runMode === 'arena' ? 60 : 42,
+      reserve: 60,
       flares: 6,
       get equippedReserve() { return this.weapon === 'flaregun' ? this.flares : this.reserve; },
       set equippedReserve(value) { if (this.weapon === 'flaregun') this.flares = value; else this.reserve = value; },
@@ -384,7 +376,6 @@ export function createRun(seed = 'last-night', { populate = true, difficulty = '
       upgrades,
       kills: 0,
       headshots: 0,
-      noisePeak: -1,
       stepTimer: 0,
       travelX: 0,
       travelZ: 0,
@@ -394,46 +385,43 @@ export function createRun(seed = 'last-night', { populate = true, difficulty = '
     enemies: [],
     corpses: [],
     loot: [],
-    settledLoot: new Set(),
     noises: [],
     signalFlares: [],
     events: [],
     offer: null,
     beam: null,
-    wave: runMode === 'arena' ? { number: 1, total: 0, spawned: 0, cleared: 0, queue: [], burstTimer: 0, intermission: 0 } : null,
-    arenaShift: runMode === 'arena' ? { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false } : null,
-    counts: { total: 0, zones: world.labyrinth ? world.labyrinth.zones.length : 6 },
+    wave: { number: 1, queue: [], burstTimer: 0, intermission: 0 },
+    arenaShift: { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false, room: ROOMS[0],
+      circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle') },
+    nextRelief: 17, lastAppearance: {}, nextFootfall: 0,
     nextId: 1,
     nextAttack: 0,
     nextTacticsTick: 0,
-    lastChunkCheckX: -1e9,
-    lastChunkCheckZ: -1e9,
-    metrics: { shots: 0, dryFire: 0, wallBreaks: 0, roundsPicked: 0, flaresPicked: 0, upgrades: 0, hazardsTriggered: 0, pickups: {}, damage: {} },
+    metrics: { shots: 0, dryFire: 0, roundsPicked: 0, flaresPicked: 0, upgrades: 0, pickups: {}, damage: {} },
   };
 
-  if (runMode === 'arena') {
-    if (populate) run.wave = buildWaveQueue(run, 1);
-  } else {
-    syncLoot(run);
-    if (populate) populateWorldRoster(run, addEnemy);
-  }
+  if (populate) run.wave = buildWaveQueue(run, 1);
   return run;
 }
 
 export function addEnemy(run, kind, x, z, meta = {}) {
-  const prof = run.mode === 'arena' ? waveProfile(meta.wave ?? run.wave?.number ?? 1) : null;
-  const hp = prof ? prof.hp[kind] : ENEMIES[kind].hp;
+  const prof = waveProfile(meta.wave ?? run.wave.number);
+  const hp = prof.hp[kind];
+  const alt = kind + '-alt';
+  const appearance = run.lastAppearance[kind] === kind ? alt :
+    run.lastAppearance[kind] === alt ? kind : run.rng() < .5 ? kind : alt;
+  run.lastAppearance[kind] = appearance;
   const enemy = {
     id: run.nextId++,
     kind,
-    appearance: run.rng() < 0.5 ? kind : `${kind}-alt`,
+    appearance,
     x,
     z,
     y: run.world.height(x, z),
     yaw: meta.yaw ?? run.rng() * Math.PI * 2,
     hp,
     maxHp: hp,
-    waveSpeed: prof ? prof.speedScale : 1,
+    waveSpeed: prof.speedScale,
     flankSide: (run.nextId % 2) ? 1 : -1,
     pace: 0.84 + run.rng() * 0.28,
     gait: run.rng() * Math.PI * 2,
@@ -449,98 +437,38 @@ export function addEnemy(run, kind, x, z, meta = {}) {
     plantLocks: null,
     turnSide: run.rng() < 0.5 ? 1 : -1,
     stuck: 0,
-    roam: run.rng() * 6,
     stun: 0,
     slow: 0,
     windup: 0,
     recover: 0,
     stumble: 0,
     stumbleDuration: 0.7,
-    nextStumble: 4 + run.rng() * 6,
+    nextStumble: run.time + 4 + run.rng() * 6,
     burstStart: 0,
     burst: 0,
     brakeUntil: 0,
-    nextBurst: 2 + run.rng() * 3,
-    nextThink: run.rng() * 0.22,
+    nextBurst: run.time + 2 + run.rng() * 3,
     nextVoice: 1 + run.rng() * 4,
     lastVoice: -9,
     voiceBand: 2,
     voiceVariation: run.rng(),
     dead: false,
-    dormant: meta.dormant ?? false,
-    alerted: false,
-    zoneId: meta.zoneId ?? run.world.zoneAt(x, z)?.id ?? null,
-    home: { x, z },
-    patrolTarget: null,
-    patrolUntil: 0,
+    alerted: true, dormant: false,
+    coverUntil: 0, nextCover: run.time + 4 + run.rng()*3,
     tactic: null,
-    memory: null,
-    target: null,
-    reason: 'wallProwl',
-    route: null,
-    changedAt: 0,
   };
   enemy.previousTransform.yaw = enemy.yaw;
   if (!run.roster.includes(enemy)) run.roster.push(enemy);
-  if (!run.enemies.includes(enemy) && (run.mode === 'arena' || distance(enemy, run.player) <= 24)) run.enemies.push(enemy);
+  if (!run.enemies.includes(enemy)) run.enemies.push(enemy);
   return enemy;
 }
 
 export function setLoot(run, kind, x, z, id = 'drop:' + run.nextId++, amount = 0, name = '') {
-  if (run.settledLoot.has(id) || run.loot.some(item => item.id === id)) return null;
+  if (run.loot.some(item => item.id === id || (!item.lost && kind in GUNS && item.kind === kind))) return null;
   const y = run.world.height(x, z);
-  const loot = { id, kind, x, z, y, born: run.time, amount, name, landmark: !id.startsWith('drop:') };
+  const loot = { id, kind, x, z, y, born: run.time, amount, name };
   run.loot.push(loot);
   return loot;
-}
-
-function syncLoot(run) {
-  const { player: p, world } = run;
-  if (!world.arena) {
-    const known = new Set(run.loot.map(item => item.id));
-    for (const area of world.around(p.x, p.z, 54)) {
-      for (const site of area.loot) {
-        if (known.has(site.id) || run.settledLoot.has(site.id)) continue;
-        setLoot(run, site.kind, site.x, site.z, site.id, site.amount || 0, site.name || '');
-      }
-    }
-  }
-  run.loot = run.loot.filter(item => !item.lost);
-}
-
-function noise(run, kind, origin, radius, span, zoneId = null) {
-  run.noises.push({
-    kind,
-    origin: { ...origin },
-    radius,
-    born: run.time,
-    span,
-    zoneId: zoneId ?? run.world.zoneAt(origin.x, origin.z)?.id ?? null,
-  });
-  if (run.noises.length > 40) run.noises.shift();
-}
-
-function alertMuzzleZone(run, flashOrigin) {
-  const { world, time } = run;
-  const shooterZoneId = world.zoneAt(flashOrigin.x, flashOrigin.z)?.id ?? null;
-  for (const e of run.enemies) {
-    if (e.dead) continue;
-    const flatDist = distance(e, flashOrigin);
-    if (flatDist > MUZZLE_LIGHT_RANGE) continue;
-    if (e.zoneId !== shooterZoneId && flatDist > 10) continue;
-    if (!world.clear(flashOrigin, eye(world, e, ENEMIES[e.kind].height * 0.58))) continue;
-    e.dormant = false;
-    e.alerted = true;
-    e.memory = {
-      x: flashOrigin.x,
-      z: flashOrigin.z,
-      score: 1.8,
-      reason: 'muzzle flash',
-      id: 'flash',
-      chase: true,
-      until: time + run.rules.memorySeconds,
-    };
-  }
 }
 
 function eliminate(run, e, headshot) {
@@ -558,9 +486,9 @@ function eliminate(run, e, headshot) {
   });
   if (run.corpses.length > 20) run.corpses.shift();
   emit(run, 'kill', { ...enemyPose(e).torso, kind: e.kind, headshot });
-  const dropChance = run.mode === 'arena' ? (e.kind === 'brute' ? 1 : 0.80) : 0.65;
+  const dropChance = e.kind === 'brute' ? 1 : .66;
   if (run.rng() < dropChance) {
-    const amount = run.mode === 'arena' ? 6 + Math.floor(run.rng() * 7) : 6 + Math.floor(run.rng() * 5);
+    const amount = 6 + Math.floor(run.rng() * 7);
     setLoot(run, 'ammo', e.x, e.z, undefined, amount);
   }
 }
@@ -650,9 +578,7 @@ export function shoot(run, aim) {
     return;
   }
 
-  p.noisePeak = run.time + 0.45;
   run.metrics.shots++;
-  noise(run, 'gunshot', flashOrigin, gun.noise, 2.4);
   emit(run, 'shot', {
     ...flashOrigin,
     ray: center,
@@ -690,8 +616,6 @@ export function shoot(run, aim) {
     for (const [enemy, hit] of hits) {
       enemy.dormant = false;
       enemy.alerted = true;
-      enemy.memory = { x: p.x, z: p.z, score: 2.0, reason: 'attacked', id: 'attacked', chase: true, until: run.time + run.rules.memorySeconds };
-      noise(run, 'shriek', enemy, 12, 1.8, enemy.zoneId);
       enemyVoice(run, enemy, 'shriek');
 
       // Base: 3 headshot dmg (2 vs armored-skull Brute), 1 body dmg; scales infinitely against higher-wave HP
@@ -723,7 +647,6 @@ export function shoot(run, aim) {
     emit(run, 'impact', { ...blocked.point, surface: blocked.surface });
   }
 
-  alertMuzzleZone(run, flashOrigin);
 }
 
 export function startReload(run) {
@@ -737,7 +660,7 @@ export function startReload(run) {
 
 function takeLoot(run, confirm) {
   const p = run.player;
-  const nearby = run.loot.filter(l => !l.lost && Math.abs(l.x - p.x) < 1.6 && distance(l, p) < 1.32)
+  const nearby = run.loot.filter(l => !l.lost && distance(l, p) < 1.32 + p.upgrades.magnet * .65)
     .sort((a, b) => distance(a, p) - distance(b, p));
   run.offer = null;
 
@@ -752,7 +675,7 @@ function takeLoot(run, confirm) {
     }
 
     if (k === 'ammo') {
-      const cap = run.mode === 'arena' ? ARENA_RESERVE_MAX : RESERVE_MAX;
+      const cap = ARENA_RESERVE_MAX;
       const got = Math.max(0, Math.min(cap - p.reserve, l.amount || 6));
       if (!got) continue;
       p.reserve += got;
@@ -778,12 +701,7 @@ function takeLoot(run, confirm) {
   if (!confirm || !item) return;
   if (item.kind in GUNS) {
     const cap = GUNS[item.kind].capacities[p.upgrades.capacity];
-    if (run.mode === 'arena') {
-      p.magazines[item.kind] = cap;
-    } else {
-      p.magazines[item.kind] = Math.min(cap, Math.max(4, p.reserve));
-      p.reserve = Math.max(0, p.reserve - p.magazines[item.kind]);
-    }
+    p.magazines[item.kind] = cap;
     equipWeapon(p, item.kind);
   } else {
     p.armor = Number(item.kind.at(-1));
@@ -808,121 +726,8 @@ function cycleWeapon(run) {
 
 function take(run, loot, message) {
   loot.lost = true;
-  if (loot.landmark) run.settledLoot.add(loot.id);
   run.metrics.pickups[loot.kind] = (run.metrics.pickups[loot.kind] || 0) + 1;
   emit(run, 'pickup', { kind: loot.kind, message });
-}
-
-function perception(run, e, gap, lamps) {
-  const { world, player: p, time, rules } = run;
-  const origin = eye(world, e, ENEMIES[e.kind].height * 0.87);
-  const playerEye = eye(world, p, p.eyeHeight * 0.8);
-  const get = (x, z, score, reason, id, chase) => ({ x, z, score, reason, id, chase });
-  let best = null;
-  const offer = candidate => { if (!best || candidate.score > best.score) best = candidate; };
-
-  if (world.arena) {
-    e.dormant = false;
-    e.alerted = true;
-    e.returning = null;
-    e.target = get(p.x, p.z, 2.5, 'arena', 'player', true);
-    e.reason = 'arena';
-    return;
-  }
-
-  const home = e.home || { x: e.x, z: e.z };
-  const overTether = distance(e, home) > MAX_TETHER_FROM_HOME || distance(p, home) > MAX_PURSUIT_PLAYER_DIST + 1.5;
-
-  // Blind zombie awareness in darkness: physical bump radius + doorway rear ambush when player passes by
-  const playerZone = world.zoneAt(p.x, p.z);
-  const myZone = e.zoneId != null ? world.labyrinth.zones[e.zoneId] : null;
-  const sameZone = playerZone && e.zoneId === playerZone.id;
-  const nearDoorOfZone = myZone && myZone.doors.some(d => distance(p, d) < 2.6);
-  const blindRange = rules.blindSight + (sameZone ? 0.25 : 0);
-  const clearEye = gap < 6.0 && world.clear(origin, playerEye);
-
-  if (!overTether && clearEye) {
-    if (gap < blindRange) {
-      const firstTouch = !e.alerted;
-      e.dormant = false;
-      e.alerted = true;
-      e.returning = null;
-      offer(get(p.x, p.z, 3.5, 'bump', 'player', true));
-      if (firstTouch) enemyVoice(run, e, 'shriek');
-    } else if ((sameZone || nearDoorOfZone) && gap < 5.4) {
-      // Ambush trigger when player walks past a doorway or turns their back inside the room
-      const fwd = direction(p.yaw);
-      const toEnemyDot = ((e.x - p.x) * fwd.x + (e.z - p.z) * fwd.z) / (gap || 1);
-      if (toEnemyDot < 0.22 || gap < 3.2) {
-        const firstAmbush = !e.alerted;
-        e.dormant = false;
-        e.alerted = true;
-        e.returning = null;
-        offer(get(p.x, p.z, 2.8, 'ambush', 'ambush', true));
-        if (firstAmbush) enemyVoice(run, e, 'shriek');
-      }
-    }
-  }
-
-  // Flashlight beam touching zombie or doorway splash draws zombie toward light origin
-  if (!overTether && lamps.length) {
-    const torsoPt = { ...origin, y: ENEMIES[e.kind].height * 0.58 };
-    const groundPt = { ...origin, y: 0.28 };
-    for (const light of lamps) {
-      if (gap >= light.range + 4) continue;
-      if (inBeam(world, light, origin) || inBeam(world, light, torsoPt) || inBeam(world, light, groundPt)) {
-        e.dormant = false;
-        e.alerted = true;
-        e.returning = null;
-        offer(get(light.origin.x, light.origin.z, 1.35 - gap / (light.range + 8) * 0.5, 'flashlight', 'lamp', true));
-      }
-    }
-  }
-
-  // Noise events (gunshots, shrieks, pebbles/branches/puddles, loud footsteps) scoped cleanly to zone / unoccluded threshold
-  if (!overTether) {
-    for (let i = run.noises.length - 1; i >= 0; i--) {
-      const n = run.noises[i], age = time - n.born, d = distance(origin, n.origin);
-      if (age > n.span || d >= n.radius) continue;
-      const isSameZone = n.zoneId != null && e.zoneId === n.zoneId;
-      if (!isSameZone && d > 9.5) continue;
-      const occluded = !world.clear(origin, n.origin, false);
-      if (!isSameZone && occluded) continue;
-      const radius = n.radius * (occluded ? 0.55 : 1);
-      if (d >= radius) continue;
-      const weight = n.kind === 'gunshot' ? 1.4 : n.kind === 'shriek' ? 1.15 : n.kind === 'puddles' || n.kind === 'branches' || n.kind === 'pebbles' ? 1.35 : 0.85;
-      const score = (1 - d / radius) * (1 - age / n.span) * weight;
-      if (score > 0.14) {
-        e.dormant = false;
-        e.alerted = true;
-        e.returning = null;
-        offer(get(n.origin.x, n.origin.z, score, n.kind, n.kind, true));
-      }
-    }
-  }
-
-  if (best?.chase) {
-    e.memory = { ...best, until: time + rules.memorySeconds };
-  }
-
-  if (!best && e.memory?.until > time && !overTether) {
-    if (distance(e, e.memory) > 0.9) {
-      best = { ...e.memory, score: 0.2, reason: 'searching', chase: true };
-    } else if (myZone?.doors?.length && distance(e, myZone.doors[0]) > 0.9) {
-      best = { x: myZone.doors[0].x, z: myZone.doors[0].z, score: 0.18, reason: 'searching', chase: true };
-    }
-  }
-
-  if ((!best && e.memory && e.memory.until <= time) || overTether) {
-    if (e.alerted || e.memory) e.returning = { x: home.x, z: home.z };
-    e.memory = null;
-    e.alerted = false;
-  }
-
-  const nextReason = best?.reason || (e.returning ? 'returning' : 'ambushIdle');
-  if (nextReason !== e.reason) e.changedAt = time;
-  e.reason = nextReason;
-  e.target = best;
 }
 
 function hurt(run, enemy) {
@@ -931,7 +736,7 @@ function hurt(run, enemy) {
   run.metrics.damage[enemy.kind] = (run.metrics.damage[enemy.kind] || 0) + 1;
   if (p.armor > 0) {
     p.armor--;
-    p.protection = 0.82;
+    p.protection = .82 + p.upgrades.ward * .7;
     emit(run, 'armorHit', { armor: p.armor, kind: enemy.kind });
     return;
   }
@@ -939,7 +744,8 @@ function hurt(run, enemy) {
   run.status = 'dead';
   run.death = {
     kind: enemy.kind,
-    yaw: angleDelta(Math.atan2(enemy.x - p.x, enemy.z - p.z), p.yaw),
+    name: CAST[enemy.appearance],
+    yaw: angleDelta(Math.atan2(enemy.x - p.x, p.z - enemy.z), p.yaw),
     attacker: { id: enemy.id, x: enemy.x, y: enemy.y + ENEMIES[enemy.kind].height, z: enemy.z },
   };
   emit(run, 'death', { ...run.death });
@@ -1016,8 +822,8 @@ function attack(run, enemy, gap, dt) {
   if (enemy.recover <= 0 && run.nextAttack <= run.time && canReach(triggerReach)) {
     enemy.attackFrom = enemyMotion(enemy, shape.windup).filter(clip => clip[2] > 0);
     enemy.burstStart = enemy.burst = enemy.brakeUntil = 0;
-    enemy.attackClip = 'Attack';
-    enemy.attackWindup = shape.windup;
+    enemy.attackClip = enemy.ambushUntil > run.time ? 'Ambush' : 'Attack';
+    enemy.attackWindup = shape.windup * (1.10 - .22 * pressure(run));
     enemy.attackAge = 0;
     enemy.windup = enemy.attackWindup;
     enemy.moveSpeed = enemy.stride = 0;
@@ -1032,18 +838,30 @@ function attack(run, enemy, gap, dt) {
 
 function navigate(run, e, tx, tz, dt) {
   const cfg = ENEMIES[e.kind], { time, world } = run;
-  const labyrinth = world.labyrinth;
   const arena = world.arena;
-
-  // Concealed zombies wait silently & motionless in their corner until ambush/alert triggers
-  if (!arena && e.tactic?.role === 'ambushIdle' && !e.target?.chase) {
-    const face = Math.atan2((e.tactic.lookX ?? tx) - e.x, (e.tactic.lookZ ?? tz) - e.z);
-    e.yaw += clamp(angleDelta(face, e.yaw), -dt * 3, dt * 3);
-    e.moveSpeed = 0;
-    e.stride = 0;
+  const gap = distance(e,run.player);
+  const heat = pressure(run);
+  const room = run.arenaShift.room;
+  const clear = gap < 11 && world.clearWalk(e,run.player,cfg.width);
+  if (e.kind === 'shrieker' && time >= e.nextBurst && clear && gap > 3.4 && !e.stun && !e.recover) {
+    e.burstStart = time + BURST_LOAD;
+    e.burst = e.burstStart + BURST_RUN;
+    e.brakeUntil = e.burst + BURST_BRAKE;
+    e.nextBurst = e.brakeUntil + 5 - heat*3 + run.rng()*2;
+    e.stumble = 0;
+    enemyVoice(run,e,'shriek');
+  }
+  if (e.kind === 'shambler' && time >= e.nextCover && gap > 3 && gap < 7 && !clear) {
+    e.coverUntil = time + .5 + run.rng()*.9;
+    e.nextCover = time + 10;
+    e.ambushUntil = e.coverUntil + 4;
+  }
+  e.hiding = e.coverUntil > time && !clear && gap > 2;
+  if (e.hiding) {
+    e.stride = e.moveSpeed = 0;
+    e.plantLocks = e.footing = null;
     return;
   }
-
   const radius = cfg.width * 0.83;
   const inArenaDoorway = Boolean(arena && arena.faces.some(f => e.x * f.nx + e.z * f.nz > arena.apothem - 1.25));
   let stepTarget;
@@ -1052,23 +870,11 @@ function navigate(run, e, tx, tz, dt) {
     const navKey = `a:${Math.round(tx * 2)}:${Math.round(tz * 2)}:${shiftVer}`;
     if (!inArenaDoorway && world.clearWalk(e, { x: tx, z: tz }, radius)) {
       stepTarget = { x: tx, z: tz };
-    } else if (e._mazeNav && e._mazeNav.key === navKey && time < e._mazeNav.until && distance(e, e._mazeNav.target) > 0.35) {
-      stepTarget = e._mazeNav.target;
+    } else if (e._path && e._path.key === navKey && time < e._path.until && distance(e, e._path.target) > 0.35) {
+      stepTarget = e._path.target;
     } else {
       stepTarget = arena.findStep(e, { x: tx, z: tz }, radius);
-      e._mazeNav = { key: navKey, target: stepTarget, until: time + 0.24 };
-    }
-  } else {
-    // Smooth string-pulled maze navigation: walk straight when corridor is clear, BFS around corners
-    const [tc, tr] = labyrinth.worldToCell(tx, tz);
-    const navKey = `${tc}:${tr}:${e.tactic?.role || ''}:${Math.round(tx)}:${Math.round(tz)}`;
-    if (world.clearWalk(e, { x: tx, z: tz }, radius)) {
-      stepTarget = { x: tx, z: tz };
-    } else if (e._mazeNav && e._mazeNav.key === navKey && time < e._mazeNav.until && distance(e, e._mazeNav.target) > 0.4) {
-      stepTarget = e._mazeNav.target;
-    } else {
-      stepTarget = findMazeStep(labyrinth, e, { x: tx, z: tz }, world.clearWalk, radius);
-      e._mazeNav = { key: navKey, target: stepTarget, until: time + 0.24 };
+      e._path = { key: navKey, target: stepTarget, until: time + 0.24 };
     }
   }
 
@@ -1096,12 +902,13 @@ function navigate(run, e, tx, tz, dt) {
   const stumblePace = progress > 0 ? 1 - 0.43 * Math.sin(Math.PI * progress) + 0.16 * Math.sin(2 * Math.PI * progress) : 1;
 
   const waveMult = e.waveSpeed || 1;
-  const maxRunSpeed = run.rules.speedLimit * (waveMult > 1 ? Math.min(1.25, waveMult) : 1);
-  const baseSpeed = e.target?.chase ? Math.min(maxRunSpeed, cfg.chaseSpeed * run.rules.aggroScale * waveMult) : cfg.speed * 1.15;
-  const speedTarget = (isBurst ? maxRunSpeed : baseSpeed * e.pace * stepPace * stumblePace)
+  const maxRunSpeed = run.rules.speedLimit * room.pace * (1 + heat*.77);
+  const surge = e.ambushUntil > time ? 1.23 : 1;
+  const baseSpeed = cfg.chaseSpeed * run.rules.aggroScale * waveMult * room.pace * (1 + heat*.63) * surge;
+  const speedTarget = (isBurst ? maxRunSpeed * 1.6 : baseSpeed * e.pace * stepPace * stumblePace)
     * (e.slow > 0 ? 0.58 : 1) * (e.stun > 0 ? 0.45 : 1) * (e.recover > 0.32 ? 0.35 : 1);
   const previous = e.moveSpeed;
-  const targetSpeed = Math.min(maxRunSpeed, burst === 'BurstLoad' ? 0.22 : burst === 'Brake' ? speedTarget * 0.66 : speedTarget);
+  const targetSpeed = Math.min(isBurst ? maxRunSpeed * 1.6 : maxRunSpeed, burst === 'BurstLoad' ? 0.22 : burst === 'Brake' ? speedTarget * 0.66 : speedTarget);
   const speed = e.moveSpeed += clamp(targetSpeed - e.moveSpeed, -dt * 5.6, dt * (e.kind === 'brute' ? 2.6 : 5.4));
   if (previous < 0.13 && speed >= 0.13) e.startAge = 0;
 
@@ -1129,6 +936,10 @@ function navigate(run, e, tx, tz, dt) {
   const sprintStride = 1.95 * cfg.height / ENEMIES.shambler.height;
   const stride = isBurst || burst === 'Brake' ? sprintStride : strideLength(e.kind);
   e.gait += moved * Math.PI * 2 / stride;
+  if (Math.floor(phase/Math.PI) !== Math.floor(e.gait/Math.PI) && gap < 10 && time >= run.nextFootfall) {
+    emit(run, 'footfall', { x:e.x, y:.15, z:e.z, appearance:e.appearance, kind:e.kind });
+    run.nextFootfall = time + .085;
+  }
   e.y = world.height(e.x, e.z);
   updateEnemyFooting(world, e, cfg.windup, distance(run.player, e));
 }
@@ -1145,7 +956,7 @@ function updateEnemies(run, dt, lamps) {
   // When a closest zombie dies and a new survivor enters the top 4, immediately hand off voice cadence.
   const prevAudible = run.audibleIds || new Set();
   const audible = run.enemies
-    .filter(e => !e.dead && (e.alerted || e.target?.chase || distance(e, p) < 8.0))
+    .filter(e => !e.dead)
     .map(e => ({ e, id: e.id, gap: distance(e, p) }))
     .filter(entry => entry.gap <= 28)
     .sort((a, b) => a.gap - b.gap)
@@ -1162,11 +973,6 @@ function updateEnemies(run, dt, lamps) {
     if (e.dead) continue;
     const gap = distance(e, p);
 
-    if (time >= e.nextThink) {
-      perception(run, e, gap, lamps);
-      e.nextThink = time + (gap < 18 ? 0.18 : 0.38) + run.rng() * 0.08;
-    }
-
     e.stun = Math.max(0, e.stun - dt);
     e.slow = Math.max(0, e.slow - dt);
     e.stumble = Math.max(0, e.stumble - dt);
@@ -1176,14 +982,14 @@ function updateEnemies(run, dt, lamps) {
     e.hitAge += dt;
     e.turnRate = 0;
 
-    if (attack(run, e, gap, dt)) continue;
+    if (attack(run, e, gap, dt)) {
+      if (run.status === 'dead') return;
+      continue;
+    }
 
-    const nav = e.tactic && (e.tactic.role === 'flank' || e.tactic.role === 'pursuit')
-      ? e.tactic
-      : (e.target?.chase ? { x: e.target.x, z: e.target.z } : (e.tactic || e.home || { x: e.x, z: e.z }));
-    e.route = nav;
+    const nav = e.tactic || p;
     navigate(run, e, nav.x, nav.z, dt);
-    if (voiceAllowed.has(e.id)) voiceCadence(run, e, gap);
+    if (!e.hiding && voiceAllowed.has(e.id)) voiceCadence(run, e, gap);
   }
 }
 
@@ -1200,41 +1006,60 @@ export function inspectFlashlights(run, input) {
   }
 }
 
-function checkHazards(run, moved, dt, walkHeld) {
-  const { player: p, world, time } = run;
-  if (moved <= 0.002) return;
-  const creeping = Boolean(walkHeld) || (moved / dt < 1.38);
-  const playerZoneId = world.zoneAt(p.x, p.z)?.id ?? null;
-  for (const area of world.around(p.x, p.z, 2)) {
-    for (const h of area.hazards) {
-      if (time < (h.cooldownUntil || 0)) continue;
-      if (Math.hypot(p.x - h.x, p.z - h.z) <= h.r + 0.18) {
-        h.cooldownUntil = time + 0.90;
-        run.metrics.hazardsTriggered++;
-        const radius = creeping ? 6.5 : 15.0;
-        emit(run, 'hazardStep', { kind: h.kind, x: p.x, y: p.y, z: p.z, quiet: creeping });
-        noise(run, h.kind, p, radius, 2.2, h.zoneId ?? playerZoneId);
-        return;
-      }
-    }
-  }
+function rollKind(run) {
+  const { room } = run.arenaShift;
+  const prof = waveProfile(run.wave.number);
+  const heat = pressure(run);
+  const heavy = clamp(prof.bruteChance + room.heavy + heat*.09, 0, .5);
+  const runner = clamp(prof.shriekerChance + room.runner + heat*.08, .08, .85-heavy);
+  const roll = run.rng();
+  return roll < heavy ? 'brute' : roll < heavy + runner ? 'shrieker' : 'shambler';
+}
+
+function supply(run) {
+  const p = run.player;
+  const available = Object.keys(UPGRADES).filter(k => p.upgrades[k] < UPGRADES[k].cap);
+  const kind = available.length ? available[Math.floor(run.rng()*available.length)] : p.armor ? 'ammo' : 'armor1';
+  const site = run.world.arena.openFloorPoints(60).filter(t => !run.world.blocks(t.x,t.z,.3))
+    .sort((a,b) => Math.abs(distance(a,p)-5) - Math.abs(distance(b,p)-5))[0];
+  if (!site) return;
+  setLoot(run,kind,site.x,site.z,undefined,24);
+  emit(run,'supply',{x:site.x,y:.5,z:site.z,kind});
 }
 
 function stepArenaState(run, dt) {
   const { world, player: p, wave, arenaShift } = run;
   const arena = world.arena;
-  if (!arena) return;
+  if (run.populate && run.time >= run.nextRelief) {
+    supply(run);
+    run.nextRelief = run.time + 20 + run.rng()*8;
+  }
+  if (!arenaShift.warned && run.time >= arenaShift.nextAt - 3) {
+    arenaShift.warned = true;
+    emit(run, 'shiftWarning');
+  }
 
   // 1) 30-second shifting floor cubes (never trapping player or any zombie)
-  if (run.time >= arenaShift.nextAt) {
+  if (run.time + 1e-7 >= arenaShift.nextAt) {
     const occupants = [{ x: p.x, z: p.z, radius: 0.65 }];
     for (const e of run.enemies) {
       if (!e.dead) occupants.push({ x: e.x, z: e.z, radius: 0.55 });
     }
-    arena.shiftLayout(occupants, false);
+    arenaShift.warned = false;
+    const room = nextRoom(arenaShift, arenaShift.random);
+    arena.shiftLayout(occupants, false, room.walls);
+    // Rescue uncollected rewards when the floor closes beneath them.
+    const open = arena.openFloorPoints(arena.tiles.length).filter(t => !arena.blocks(t.x,t.z,.35));
+    for (const loot of run.loot) {
+      if (arena.tileAt(loot.x,loot.z)?.targetHeight && open.length) {
+        const tile = open.pop();
+        loot.x = tile.x;
+        loot.z = tile.z;
+      }
+    }
     arenaShift.version++;
-    arenaShift.nextAt = run.time + ARENA_SHIFT_INTERVAL;
-    for (const e of run.enemies) e._mazeNav = null;
+    arenaShift.nextAt += ARENA_SHIFT_INTERVAL;
+    for (const e of run.enemies) e._path = null;
     emit(run, 'earthShift', { x: p.x, y: p.y, z: p.z, version: arenaShift.version });
   }
   arenaShift.moving = arena.stepAnimation(dt);
@@ -1252,7 +1077,15 @@ function stepArenaState(run, dt) {
   }
 
   // 3) Burst doorway spawns (1..5 zombies per burst across the 6 doors)
-  const aliveCount = run.roster.reduce((sum, e) => sum + (e.dead ? 0 : 1), 0);
+  if (run.roster.some(e => e.dead)) run.roster = run.roster.filter(e => !e.dead);
+  const aliveCount = run.roster.length;
+  // Allow time to finish the last pursuit, then escalate even if one straggler remains.
+  if (!wave.queue.length && aliveCount && run.time >= wave.reinforceAt && aliveCount < MAX_ACTIVE_ZOMBIES) {
+    const count = Math.min(MAX_ACTIVE_ZOMBIES - aliveCount, 1 + Math.floor(pressure(run) * 3));
+    wave.queue.push(Array.from({ length: count }, () => ({})));
+    wave.total += count;
+    wave.burstTimer = 0;
+  }
   if (wave.queue.length > 0) {
     wave.burstTimer -= dt;
     if (wave.burstTimer <= 0 && aliveCount < MAX_ACTIVE_ZOMBIES) {
@@ -1261,19 +1094,22 @@ function stepArenaState(run, dt) {
       const batch = burst.splice(0, allowed);
       if (burst.length === 0) wave.queue.shift();
       const usedDoors = [];
+      // A forced rear attack applies to the whole burst, even after the first pick resets the counter.
+      const forceRear = wave.frontDoorSpawns >= 2;
       for (const spec of batch) {
-        const doorIdx = spec.doorIdx != null ? spec.doorIdx : pickSpawnDoor(run, usedDoors);
+        const doorIdx = spec.doorIdx != null ? spec.doorIdx : pickSpawnDoor(run, usedDoors, forceRear);
         usedDoors.push(doorIdx);
         const face = arena.faces[doorIdx % 6];
         const side = (run.rng() - 0.5) * 0.45;
         const back = run.rng() * 0.40;
         const sx = face.spawnX + face.tx * side + face.nx * back;
         const sz = face.spawnZ + face.tz * side + face.nz * back;
-        const zombie = addEnemy(run, spec.kind, sx, sz, { yaw: face.yaw, dormant: false });
+        const zombie = addEnemy(run, spec.kind || rollKind(run), sx, sz, { yaw: face.yaw, dormant: false });
         zombie.alerted = true;
         wave.spawned++;
       }
-      wave.burstTimer = Math.max(2.1, 4.4 - wave.number * 0.24) + run.rng() * 1.4;
+      if (!wave.queue.length) wave.reinforceAt = run.time + 30 - 19 * pressure(run);
+      wave.burstTimer = (3.9 - 2.65*pressure(run) + run.rng()*1.25) * arenaShift.room.delay;
       emit(run, 'doorBurst', { count: batch.length, wave: wave.number, doors: usedDoors });
     }
     return;
@@ -1319,11 +1155,11 @@ export function stepRun(run, input = {}, dt = STEP) {
   p.battery = 1;
   const activeLight = p.flashlight && p.beam !== 'off' && !input.lampUnavailable;
 
-  if (world.arena) stepArenaState(run, dt);
+  stepArenaState(run, dt);
 
   const moveX = input.moveX || 0, moveZ = input.moveZ || 0;
   const length = Math.hypot(moveX, moveZ);
-  const speed = input.walk ? 1.25 : 2.65;
+  const speed = input.walk ? 1.25 : 2.65 * (1 + p.upgrades.stride*.06);
   const oldX = p.x, oldZ = p.z;
   const dx = (length > 1 ? moveX / length : moveX) * speed * dt + (input.roomX || 0);
   const dz = (length > 1 ? moveZ / length : moveZ) * speed * dt + (input.roomZ || 0);
@@ -1344,29 +1180,16 @@ export function stepRun(run, input = {}, dt = STEP) {
     if (p.stepTimer >= 0.72) {
       p.stepTimer = 0;
       const running = !input.walk && moved / dt > 1.55;
-      if (running) noise(run, 'footstep', p, 11, 0.55);
       emit(run, 'step', { x: p.x, y: p.y, z: p.z, running });
     }
-    checkHazards(run, moved, dt, input.walk);
   }
-
-  if (Math.hypot(p.x - run.lastChunkCheckX, p.z - run.lastChunkCheckZ) > 8) {
-    run.lastChunkCheckX = p.x;
-    run.lastChunkCheckZ = p.z;
-    syncLoot(run);
-  }
+  if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105));
 
   if ((input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
     shoot(run, input.aim);
   }
 
   takeLoot(run, input.interact);
-
-  const exit = world.exit;
-  if (exit && (distance(p, { x: exit.doorX, z: exit.doorZ }) < 1.45 || (distance(p, exit) < 1.0 && world.zoneAt(p.x, p.z)?.id === exit.zoneId && distance(p, { x: exit.doorX, z: exit.doorZ }) < 1.85))) {
-    run.status = 'escaped';
-    emit(run, 'extraction', { ...exit });
-  }
 
   const head = eye(world, p, p.eyeHeight);
   run.beam = activeLight ? resolvePlayerBeam(run, input.lamp, head) : null;

@@ -8,7 +8,7 @@ import { build, context } from 'esbuild';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const development = process.argv.includes('--dev');
 const out = path.join(root, development ? '.cache/the-last-night' : 'dist');
-const assetDirs = ['assets/art', 'assets/audio', 'assets/guide'];
+const assetDirs = ['assets/art', 'assets/audio'];
 const options = {
   absWorkingDir: root,
   entryPoints: development ? { game: 'game.js' } : ['game.js'],

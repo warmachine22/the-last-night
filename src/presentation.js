@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { CHUNK, clamp, distance, random } from './world.js';
+import { clamp, distance, random } from './world.js';
 import { ENEMIES, FLARE_MAX_ACTIVE, GUNS, isSupply, LOOT, signalFlarePower, STEP } from './simulation.js';
-import { LABYRINTH_DOOR_HEIGHT, LABYRINTH_HEIGHT } from './labyrinth.js';
 import { ARENA_DOOR_HEIGHT, ARENA_DOOR_WIDTH, ARENA_HEIGHT } from './arena.js';
 import { reloadMount } from './held-tools.js';
-import { burstPhase, interpolateEnemyTransform, legacyEnemyMotion, solvedEnemyPose } from './enemy-motion.js';
+import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-motion.js';
 import { beamTexture } from './night-lighting.js';
 
 const textures = new THREE.TextureLoader();
@@ -14,9 +13,6 @@ const models = new GLTFLoader();
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const temp = new THREE.Object3D();
 const baseBox = new THREE.BoxGeometry(1, 1, 1);
-const pebbleGeo = new THREE.DodecahedronGeometry(0.09, 0);
-const stickGeo = new THREE.CylinderGeometry(0.025, 0.032, 0.72, 5);
-const puddleGeo = new THREE.CylinderGeometry(1, 1, 0.012, 16);
 const laserColors = { head: 0xffcf65, armor: 0x9eb2c4, cover: 0xf3f7ff };
 
 function image(name) {
@@ -27,29 +23,31 @@ function image(name) {
   return tex;
 }
 
-const stoneTex = image('stone');
-const floorStoneTex = stoneTex.clone();
-floorStoneTex.repeat.set(8, 8);
-floorStoneTex.needsUpdate = true;
-const wallStoneTex = stoneTex.clone();
-wallStoneTex.repeat.set(2, 1.4);
-wallStoneTex.needsUpdate = true;
-
+function finish(name,repeat=1) {
+  const map = image(name), normalMap = image(name+'-n');
+  normalMap.colorSpace = THREE.NoColorSpace;
+  for (const tex of [map, normalMap]) tex.repeat.setScalar(repeat);
+  return {map, normalMap};
+}
+const finishes = Object.fromEntries(['tile','cement','iron'].map(n => [n,finish(n)]));
+const skin = finish('skin');
 const surfaces = {
-  floor: new THREE.MeshStandardMaterial({ map: floorStoneTex, color: 0x4b4e50, roughness: 0.94 }),
-  wall: new THREE.MeshStandardMaterial({ map: wallStoneTex, color: 0x626569, roughness: 0.92 }),
-  ceiling: new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x2f3236, roughness: 0.96 }),
-  pebbles: new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x8d887e, roughness: 0.95, flatShading: true }),
-  branches: new THREE.MeshStandardMaterial({ map: image('bark'), color: 0x6f553b, roughness: 0.96 }),
-  puddles: new THREE.MeshStandardMaterial({ color: 0x1c2f3f, roughness: 0.14, metalness: 0.42 }),
-  exitFrame: new THREE.MeshStandardMaterial({ color: 0x3b2220, roughness: 0.85 }),
+  floor: new THREE.MeshStandardMaterial({ ...finish('deck',.24), color: 0x909aa0, roughness:.39, metalness:.23 }),
+  wall: new THREE.MeshStandardMaterial({ ...finishes.cement, color: 0xc2c6cb, roughness:.76 }),
+  ceiling: new THREE.MeshStandardMaterial({ ...finish('iron',.18), color: 0x646a70, roughness:.88 }),
+  pipe: new THREE.MeshStandardMaterial({ color: 0x65584c, roughness: .53, metalness:.26 }),
 };
+const duct = new THREE.CylinderGeometry(1,1,1,10);
+const lightMats = Array.from({length:6}, () => new THREE.MeshBasicMaterial({toneMapped:false}));
+const glowMats = lightMats.map(m => new THREE.SpriteMaterial({
+  map:radialTexture(), transparent:true, opacity:.24, blending:THREE.AdditiveBlending, depthWrite:false,
+}));
 
 const enemyModels = Object.keys(ENEMIES).flatMap(kind => [kind, kind + '-alt']);
 const modelNames = [...Object.keys(GUNS), 'flashlight', 'glove', ...enemyModels];
 
 function makeLamp(map = beamTexture()) {
-  const lamp = new THREE.SpotLight(0xffedd2, 0, 18, 0.49, 0.78, 2);
+  const lamp = new THREE.SpotLight(0xffedd2, 0, 18, 0.49, 0.64, 1.36);
   lamp.map = map;
   lamp.castShadow = true;
   lamp.shadow.autoUpdate = false;
@@ -60,17 +58,47 @@ function makeLamp(map = beamTexture()) {
   lamp.shadow.normalBias = 0.028;
   return lamp;
 }
-export async function loadArt(legacyMotion = false) {
+// Reuse the skinned vertex buffers. Distant actors only need a sparse index
+// along the body contours, preserving the original pose and joint weights.
+function distantGeometry(mesh) {
+  const geo = new THREE.BufferGeometry();
+  for (const [key, buffer] of Object.entries(mesh.geometry.attributes)) geo.setAttribute(key, buffer);
+  const index = [];
+  for (const [first, sides, rows] of mesh.userData.rings) {
+    const columns = Math.max(4, Math.round(sides / 2.6));
+    for (let row = 0; row < rows-1; row += 2) {
+      const start = first + row * (sides + 1);
+      const stride = Math.min(rows-1-row, 2) * (sides+1);
+      for (let i = 0; i < columns; i++) {
+        const a = start + Math.round(sides*i/columns);
+        const b = start + Math.round(sides*(i+1)/columns);
+        index.push(a,b,b+stride, a,b+stride,a+stride);
+      }
+    }
+  }
+  geo.setIndex(index);
+  return geo;
+}
+
+export async function loadArt() {
   const source = await Promise.all(modelNames.map(name =>
     models.loadAsync(new URL('./assets/art/' + name + '.glb', import.meta.url).href)));
   const art = Object.fromEntries(modelNames.map((name, i) => [name, source[i]]));
-  if (legacyMotion) art.legacyShambler = await models.loadAsync(new URL('./assets/dev/shambler-before.glb', import.meta.url).href);
+  for (const model of enemyModels) art[model].scene.traverse(m => {
+    if (!m.isMesh) return;
+    art[model].near = m.geometry;
+    art[model].far = distantGeometry(m);
+    delete m.userData.rings;
+    Object.assign(m.material, skin);
+    m.material.normalScale.set(.55,.55);
+    m.material.roughness=.63;
+  });
   return art;
 }
 
-function place(mesh, index, x, y, z, sx, sy, sz, angle, color, rotX = 0) {
+function place(mesh, index, x, y, z, sx, sy, sz, angle, color, rotX = 0, rotZ = 0) {
   temp.position.set(x, y, z);
-  temp.rotation.set(rotX, angle || 0, 0);
+  temp.rotation.set(rotX, angle || 0, rotZ, 'YXZ');
   temp.scale.set(sx, sy, sz);
   temp.updateMatrix();
   mesh.setMatrixAt(index, temp.matrix);
@@ -157,21 +185,6 @@ function makeThresholdTexture() {
   return texture;
 }
 
-function makeExitSignTexture() {
-  const { ctx, texture } = labelCanvas(256, 96);
-  ctx.fillStyle = '#1b0707';
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.strokeStyle = '#aa2620';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(5, 5, 246, 86);
-  ctx.fillStyle = '#ff3b30';
-  ctx.font = 'bold 58px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('EXIT', 128, 68);
-  texture.needsUpdate = true;
-  return texture;
-}
-
 function lootIcon(kind) {
   const { ctx, texture } = labelCanvas(128, 128);
   const color = LOOT[kind]?.color || '#d8d8c8';
@@ -199,7 +212,11 @@ function lootIcon(kind) {
     ctx.fillRect(cx - w * 0.56, cy + h * 0.35, w * 1.12, h * 0.12);
   };
 
-  if (kind === 'ammo') {
+  if (['stride','magnet','ward'].includes(kind)) {
+    ctx.font='bold 59px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(({stride:'»',magnet:'+',ward:'◇'})[kind],64,83);
+  } else if (kind === 'ammo') {
     drawBullet(40, 68, 56, 15);
     drawBullet(64, 62, 62, 16);
     drawBullet(88, 68, 56, 15);
@@ -331,109 +348,16 @@ function lootIcon(kind) {
   return texture;
 }
 
-function makeChunk(area, exitTex) {
-  const group = new THREE.Group();
-  const rng = random(area.key + ':lab');
-
-  // 1) Interior Floor slab
-  if (area.floor.w > 0 && area.floor.d > 0) {
-    const floor = new THREE.Mesh(baseBox, surfaces.floor);
-    floor.position.set(area.floor.x + area.floor.w / 2, -0.05, area.floor.z + area.floor.d / 2);
-    floor.scale.set(area.floor.w, 0.1, area.floor.d);
-    floor.receiveShadow = true;
-    group.add(floor);
-  }
-
-  // 2) Enclosing Ceilings (no shadow receiving on ceiling saves mobile fragment work)
-  const ceilMesh = instance(group, baseBox, surfaces.ceiling, area.ceilings.length, false, false);
-  for (const [i, c] of area.ceilings.entries()) {
-    place(ceilMesh, i, c.x, LABYRINTH_HEIGHT + 0.05, c.z, c.bw + 0.15, 0.1, c.bd + 0.15, 0);
-  }
-  ceilMesh?.computeBoundingSphere();
-
-  // 3) Walls & Doorway Lintels
-  const wallMesh = instance(group, baseBox, surfaces.wall, area.colliders.length, true, true);
-  for (const [i, w] of area.colliders.entries()) {
-    const shade = 0.85 + rng() * 0.22;
-    const tint = new THREE.Color(w.tint ?? 0x626569).multiplyScalar(shade);
-    place(wallMesh, i, w.x, w.y + w.height / 2, w.z, w.rx * 2, w.height, w.rz * 2, 0, tint);
-  }
-  wallMesh?.computeBoundingSphere();
-
-  // 4) Ground Sound Hazards (pebbles, dry branches, puddles)
-  const pebList = area.hazards.filter(h => h.kind === 'pebbles');
-  const branchList = area.hazards.filter(h => h.kind === 'branches');
-  const puddleList = area.hazards.filter(h => h.kind === 'puddles');
-
-  if (pebList.length) {
-    const pebbles = instance(group, pebbleGeo, surfaces.pebbles, pebList.length * 5, false, false);
-    let idx = 0;
-    for (const h of pebList) {
-      for (let j = 0; j < 5; j++) {
-        const a = h.turn + j * 1.26;
-        const dist = (j === 0 ? 0.06 : 0.28 + (j % 2) * 0.18) * h.r;
-        const sc = 0.65 + rng() * 0.55;
-        const tone = 0.72 + rng() * 0.28;
-        place(pebbles, idx++, h.x + Math.cos(a) * dist, 0.032, h.z + Math.sin(a) * dist,
-          sc, sc * 0.58, sc * 1.15, a, new THREE.Color(tone, tone * 0.96, tone * 0.92));
-      }
-    }
-    pebbles?.computeBoundingSphere();
-  }
-
-  if (branchList.length) {
-    const branches = instance(group, stickGeo, surfaces.branches, branchList.length * 3, false, false);
-    let idx = 0;
-    for (const h of branchList) {
-      for (let j = 0; j < 3; j++) {
-        const a = h.turn + j * 1.04;
-        const ox = Math.cos(a + 1.5) * 0.14 * (j - 1);
-        const oz = Math.sin(a + 1.5) * 0.14 * (j - 1);
-        place(branches, idx++, h.x + ox, 0.025, h.z + oz, 1, h.r * 1.35, 1, a,
-          new THREE.Color(0.85, 0.78, 0.68), Math.PI / 2);
-      }
-    }
-    branches?.computeBoundingSphere();
-  }
-
-  if (puddleList.length) {
-    const puddles = instance(group, puddleGeo, surfaces.puddles, puddleList.length, false, true);
-    for (const [i, h] of puddleList.entries()) {
-      place(puddles, i, h.x, 0.008, h.z, h.r * 0.95, 1, h.r * 0.78, h.turn);
-    }
-    puddles?.computeBoundingSphere();
-  }
-
-  // 5) Single Perimeter Exit Door + Dim Red Exit Plaque (lit by persistent shared exitLight)
-  if (area.exit) {
-    const ex = area.exit;
-    const panel = new THREE.Mesh(baseBox, surfaces.exitFrame);
-    panel.position.set(ex.doorX - ex.nx * 0.06, LABYRINTH_DOOR_HEIGHT / 2, ex.doorZ - ex.nz * 0.06);
-    panel.scale.set(ex.nx ? 0.14 : 1.35, LABYRINTH_DOOR_HEIGHT, ex.nz ? 0.14 : 1.35);
-    group.add(panel);
-
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.28),
-      new THREE.MeshBasicMaterial({ map: exitTex, toneMapped: false, side: THREE.DoubleSide }),
-    );
-    sign.position.set(ex.doorX - ex.nx * 0.18, LABYRINTH_DOOR_HEIGHT + 0.28, ex.doorZ - ex.nz * 0.18);
-    sign.rotation.y = Math.atan2(-ex.nx, -ex.nz);
-    group.add(sign);
-  }
-
-  return group;
-}
-
 export function createPresentation(scene, art, layouts) {
   scene.background = new THREE.Color(0x000000);
   scene.fog = new THREE.FogExp2(0x000000, 0.055);
-  const ambient = new THREE.HemisphereLight(0x283036, 0x101316, 0.015);
+  const ambient = new THREE.HemisphereLight(0x7395a0, 0x3e3834, .34);
   scene.add(ambient);
 
-  const exitTex = makeExitSignTexture();
-  const doorSignMat = new THREE.MeshStandardMaterial({
-    map: makeDoorSignTexture('ENTRY // DANGER'), roughness: 0.45, metalness: 0.25,
-  });
+
+  const signs = Array.from({length:6}, (_, i) => new THREE.MeshStandardMaterial({
+    map: makeDoorSignTexture('SECTOR  0' + (i+1)), roughness: 0.45, metalness: 0.25,
+  }));
   const thresholdMat = new THREE.MeshStandardMaterial({
     map: makeThresholdTexture(), roughness: 0.72, metalness: 0.12,
   });
@@ -443,16 +367,63 @@ export function createPresentation(scene, art, layouts) {
   const flashPattern = beamTexture(true);
   const lamp = makeLamp();
 
-  // Single unshadowed muzzle flash SpotLight + bounce PointLight, persistent exitLight & 3 persistent flare PointLights
+  // Single unshadowed muzzle flash SpotLight + bounce PointLight, service lighting & 3 persistent flare PointLights
   // Keeping light count constant avoids shader recompiles when firing guns or flares.
   const muzzle = new THREE.SpotLight(0xffcb8c, 0, 18, 0.92, 0.78, 1.5);
   muzzle.map = flashPattern;
   muzzle.castShadow = false;
 
   const muzzleBounce = new THREE.PointLight(0xffb470, 0, 11, 1.75);
-  const exitLight = new THREE.PointLight(0xff2c22, 0, 5.2, 2);
+  const pools = Array.from({length:3},()=>new THREE.PointLight(0x81e0ee,0,10,1.65));
+  const fill = new THREE.PointLight(0xb6d8f5,0,3.7,1.5);
+  const gatePulse = new Float32Array(6);
+  const shadowMat = new THREE.MeshBasicMaterial({map:radialTexture(),color:0x000000,transparent:true,opacity:.82,depthWrite:false});
+  const shadowGeo = new THREE.PlaneGeometry(1.4,1.25);
+  const lamps = [];
+  const idleTint = new THREE.Color(0x3b1713), red = new THREE.Color(0xff4628);
+  const haze = new THREE.Color(), tint = new THREE.Color();
+  let roomSeen = null;
+  function mood(run,settings,dt,beam){
+    const {room,circuit,nextAt}=run.arenaShift;
+    const warn = nextAt - run.time < 3;
+    if(roomSeen!==room){
+      roomSeen=room;
+      Object.assign(surfaces.wall,finishes[room.surface]);
+      surfaces.wall.roughness=room.surface==='tile' ? .45 :.78;
+      haze.setHex(room.fog);
+      tint.setHex(room.tint);
+    }
+    const mix=1-Math.exp(-dt*2.6);
+    scene.fog.color.lerp(haze,mix);
+    scene.background.copy(scene.fog.color);
+    scene.fog.density+=(room.density-scene.fog.density)*mix;
+    const bright=room.name==='Blackout' ? .15 :.36;
+    ambient.intensity+=(bright*(settings.visibility?2.35:1)-ambient.intensity)*mix;
+    ambient.color.lerp(tint,mix*.42);
+    // Bank of service lamps above the active aisles. No change in shader light count.
+    for (let i=0;i<6;i++){
+      const rank=((i-circuit+6)*5)%6;
+      gatePulse[i]=Math.max(0,gatePulse[i]-dt);
+      const gate = gatePulse[i]>0;
+      const lit = rank<room.lights;
+      const mat=lightMats[i];
+      mat.color.lerp(gate||warn?red:lit?tint:idleTint,Math.min(1, mix*1.7));
+      glowMats[i].color.copy(mat.color);
+      glowMats[i].opacity=gate ? .58 :lit ? .3 :.12;
+    }
+    for (let i=0;i<pools.length;i++){
+      const l=pools[i], j=(circuit+i*5)%6;
+      l.position.copy(lamps[j]);
+      l.color.lerp(warn?red:tint,mix);
+      const level = i<room.lights ? 36 : 0;
+      const drift = settings.reducedFlashes?1:.91+.09*Math.sin(run.time*3.2+j*8);
+      l.intensity+=(level*drift-l.intensity)*mix;
+    }
+    fill.intensity=beam?.mode ? .68 : 0;
+    if(beam) fill.position.copy(beam.origin);
+  }
   const flareLights = Array.from({ length: FLARE_MAX_ACTIVE }, () => new THREE.PointLight(0xff5a22, 0, 14, 1.35));
-  scene.add(lamp, lamp.target, muzzle, muzzle.target, muzzleBounce, exitLight, ...flareLights);
+  scene.add(lamp, lamp.target, muzzle, muzzle.target, muzzleBounce, fill, ...pools, ...flareLights);
 
   const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 9, 6),
     new THREE.MeshBasicMaterial({ color: 0xf54a36, toneMapped: false, fog: false }));
@@ -519,7 +490,6 @@ export function createPresentation(scene, art, layouts) {
   }
 
   const iconTextures = Object.fromEntries(Object.keys(LOOT).map(kind => [kind, lootIcon(kind)]));
-  const chunks = new Map();
   const enemyMeshes = new Map();
   const pickups = new Map();
   const flareSprites = new Map();
@@ -568,12 +538,10 @@ export function createPresentation(scene, art, layouts) {
   const presentationState = { buzz: null };
   let impactPool = [];
   let quality = 3;
-  let tone = '';
+
   let tick = 0;
   let currentRun = null;
   let artworkLit = null;
-  let lastChunkKey = '';
-  let pendingChunks = false;
   let shadowDirty = true;
   let arenaGroup = null;
   let pillarMesh = null;
@@ -582,18 +550,15 @@ export function createPresentation(scene, art, layouts) {
 
   function makeArenaView(arena) {
     const group = new THREE.Group();
-    const shape = new THREE.Shape();
-    const hexR = arena.circumradius + 3.2;
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      const x = Math.cos(a) * hexR;
-      const y = Math.sin(a) * hexR;
-      if (i === 0) shape.moveTo(x, y);
-      else shape.lineTo(x, y);
+    // A single arena-sized triangle can clip across the eye on some mobile GPUs.
+    // Keep the floor and ceiling in short sections and preserve world-space UVs.
+    const span = 2 * (arena.circumradius + 3.2);
+    const divisions = Math.ceil(span / 3);
+    const floorGeo = new THREE.PlaneGeometry(span, span, divisions, divisions);
+    const uv = floorGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (uv.getX(i) - .5) * span, (uv.getY(i) - .5) * span);
     }
-    shape.closePath();
-
-    const floorGeo = new THREE.ShapeGeometry(shape);
     const floor = new THREE.Mesh(floorGeo, surfaces.floor);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.02;
@@ -601,19 +566,79 @@ export function createPresentation(scene, art, layouts) {
     floor.userData.disposeGeometry = true;
     group.add(floor);
 
-    const ceilGeo = new THREE.ShapeGeometry(shape);
+    const ceilGeo = floorGeo;
     const ceil = new THREE.Mesh(ceilGeo, surfaces.ceiling);
     ceil.rotation.x = Math.PI / 2;
     ceil.position.y = ARENA_HEIGHT;
     ceil.receiveShadow = false;
-    ceil.userData.disposeGeometry = true;
+    // Shared geometry is disposed with the floor.
     group.add(ceil);
 
     const wallMesh = instance(group, baseBox, surfaces.wall, arena.wallSegments.length, true, true);
     for (const [i, w] of arena.wallSegments.entries()) {
-      place(wallMesh, i, w.x, w.y, w.z, w.w, w.h, w.d, w.angleY, new THREE.Color(w.tint));
+      place(wallMesh, i, w.x, w.y, w.z, w.w, w.h, w.d, w.angleY, new THREE.Color(0xa5a19d));
     }
     wallMesh?.computeBoundingSphere();
+
+    lamps.length=0;
+    const pipes = instance(group,duct,surfaces.pipe,18,false,true);
+    const cables = instance(group,duct,surfaces.pipe,6*2*12,false,true);
+    let cableIndex = 0;
+    const up = v3(0, 1, 0);
+    const unit = v3(0, 0, 0);
+    const segment = (a,b,width) => {
+      unit.subVectors(b,a);
+      temp.position.lerpVectors(a,b,.5);
+      temp.scale.set(width, unit.length() + .012, width);
+      temp.quaternion.setFromUnitVectors(up, unit.normalize());
+      temp.updateMatrix();
+      cables.setMatrixAt(cableIndex++,temp.matrix);
+    };
+    const girders=instance(group,baseBox,surfaces.pipe,24,false,true);
+    const rng=random('pipes'+arena.diameter);
+    for(const f of arena.faces){
+      const i=f.id, angleY=Math.atan2(-f.nx,-f.nz);
+      const at=(dist,h)=>v3(f.nx*dist,h,f.nz*dist);
+      // Overhead conduits and paired support rails trace each wall.
+      for(let j=0;j<3;j++){
+        const p=at(arena.apothem*.72+j*.35,3.70-j*.16);
+        const size=.07+j*.04;
+        place(pipes,i*3+j,p.x,p.y,p.z,size,arena.sideLen*.90,size,angleY,null,0,Math.PI/2);
+      }
+      for(let j=0;j<4;j++){
+        const p=at(arena.apothem-.22,1.98);
+        const u=Math.sign(j-1.5)*(1.98+Math.floor(Math.abs(j-1.5))*(arena.sideLen*.42-1.98));
+        place(girders,i*4+j,p.x+u*f.tx,p.y,p.z+u*f.tz,.18,4,.27,angleY);
+      }
+      const pos=at(arena.apothem*.67,3.39);
+      lamps.push(pos);
+      // Paired sagging electrical lines cross the aisles just below the ceiling.
+      for (let wire=0; wire<2; wire++) {
+        const span=arena.apothem*.46;
+        const depth=.65 + .56*rng();
+        const anchor = at(arena.apothem*(.33+wire*.014),4.29);
+        let prev;
+        for (let j=0; j<=12; j++) {
+          const t=j/12, u=(t-.5)*span*2;
+          const node=v3(anchor.x+u*f.tx, anchor.y-depth*Math.sin(t*Math.PI),anchor.z+u*f.tz);
+          if (prev) segment(prev,node,wire ? .016 :.033);
+          prev=node;
+        }
+      }
+      const bar=new THREE.Mesh(baseBox,lightMats[i]);
+      bar.position.copy(pos); bar.rotation.y=angleY; bar.scale.set(1.9,.085,.134);
+      const halo = new THREE.Sprite(glowMats[i]);
+      halo.position.copy(pos);halo.scale.set(4,1.6,1);
+      const beacon=bar.clone();beacon.position.copy(at(arena.apothem-.29,2.73));beacon.scale.x=1.45;
+      group.add(bar,halo,beacon);
+    }
+    const dustGeo=new THREE.BufferGeometry();
+    const points=Array.from({length:520},()=>[(rng()-.5)*arena.diameter,rng()*3.9,(rng()-.5)*arena.diameter]);
+    dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(points.flat(),3));
+    const dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0x718989,size:.016,transparent:true,opacity:.32,depthWrite:false}));
+    dust.userData.disposeGeometry=dust.userData.disposeMaterial=true;
+    group.userData.dust=dust;
+    group.add(dust);
 
     // Clearly mark all 6 zombie entrances with steel jamb trim, hazard threshold & overhead sign
     const trimMesh = instance(group, baseBox, doorFrameMat, arena.faces.length * 3, false, true);
@@ -630,15 +655,17 @@ export function createPresentation(scene, art, layouts) {
       place(trimMesh, trimIdx++, f.cx - f.nx * 0.08, ARENA_DOOR_HEIGHT + 0.07, f.cz - f.nz * 0.08,
         ARENA_DOOR_WIDTH + 0.32, 0.16, 0.36, angleY);
 
-      const sign = new THREE.Mesh(doorSignGeo, doorSignMat);
+      const sign = new THREE.Mesh(doorSignGeo, signs[f.id]);
       sign.position.set(f.cx - f.nx * 0.19, ARENA_DOOR_HEIGHT + 0.42, f.cz - f.nz * 0.19);
       sign.rotation.y = angleY;
+      sign.userData.disposeGeometry = true;
       sign.receiveShadow = true;
       group.add(sign);
 
       const thresh = new THREE.Mesh(threshGeo, thresholdMat);
       thresh.position.set(f.cx - f.nx * 0.32, 0.012, f.cz - f.nz * 0.32);
       thresh.rotation.set(-Math.PI / 2, angleY, 0, 'YXZ');
+      thresh.userData.disposeGeometry = true;
       thresh.receiveShadow = true;
       group.add(thresh);
     }
@@ -648,7 +675,7 @@ export function createPresentation(scene, art, layouts) {
     if (pillarMesh) {
       pillarMesh.frustumCulled = false;
       for (let i = 0; i < arena.raiseTiles.length; i++) {
-        pillarMesh.setColorAt(i, new THREE.Color(0x45494e));
+        pillarMesh.setColorAt(i, new THREE.Color(0xcfd0c8));
       }
     }
     scene.add(group);
@@ -665,7 +692,7 @@ export function createPresentation(scene, art, layouts) {
     for (let i = 0; i < arena.raiseTiles.length; i++) {
       const t = arena.raiseTiles[i];
       const h = t.height > 0.04 ? t.height : 0.04;
-      const y = t.height > 0.04 ? h / 2 : -0.005;
+      const y = t.height > 0.04 ? h / 2 : -0.12;
       place(pillarMesh, i, t.x, y, t.z, pad, h, pad, 0);
     }
     pillarMesh.instanceMatrix.needsUpdate = true;
@@ -674,14 +701,11 @@ export function createPresentation(scene, art, layouts) {
 
   function reset(run) {
     currentRun = run;
-    lastChunkKey = '';
-    pendingChunks = true;
+    gatePulse.fill(0);
     shadowDirty = true;
     lastArenaShiftVersion = -1;
-    for (const group of chunks.values()) discardChunk(group);
-    chunks.clear();
     if (arenaGroup) {
-      discardChunk(arenaGroup);
+      discardGroup(arenaGroup);
       arenaGroup = null;
       pillarMesh = null;
     }
@@ -702,69 +726,33 @@ export function createPresentation(scene, art, layouts) {
     bloodMesh.visible = false;
     for (const m of mistPool) { m.active = false; m.sprite.visible = false; }
     flashState.shot = null;
-    const ex = run.world.exit;
-    if (ex) {
-      exitLight.position.set(ex.doorX - ex.nx * 0.45, LABYRINTH_DOOR_HEIGHT + 0.15, ex.doorZ - ex.nz * 0.45);
-    }
-    exitLight.intensity = 0;
-    if (run.world.arena) {
-      arenaGroup = makeArenaView(run.world.arena);
-      syncArenaPillars(run.world.arena, run, true);
-    }
+    arenaGroup = makeArenaView(run.world.arena);
+    syncArenaPillars(run.world.arena, run, true);
   }
 
-  function discardChunk(group) {
+  function discardGroup(group) {
     group.traverse(node => {
       if (node.userData.disposeGeometry) node.geometry.dispose();
+      if (node.userData.disposeMaterial) node.material.dispose();
       if (node.isInstancedMesh) node.dispose();
     });
     group.removeFromParent();
   }
 
-  function updateChunks(world, p) {
-    const cx = Math.floor(p.x / CHUNK), cz = Math.floor(p.z / CHUNK);
-    const keyNow = `${cx},${cz}`;
-    if (keyNow === lastChunkKey && !pendingChunks) return;
-    lastChunkKey = keyNow;
-
-    const wanted = new Map();
-    for (let z = cz - 1; z <= cz + 1; z++) {
-      for (let x = cx - 1; x <= cx + 1; x++) {
-        const key = `${x},${z}`;
-        wanted.set(key, { x, z, key, d: Math.hypot((x + 0.5) * CHUNK - p.x, (z + 0.5) * CHUNK - p.z) });
-      }
-    }
-    let changed = false;
-    for (const [key, view] of chunks) {
-      if (!wanted.has(key)) { discardChunk(view); chunks.delete(key); changed = true; }
-    }
-    const missing = [...wanted.values()].filter(w => !chunks.has(w.key)).sort((a, b) => a.d - b.d);
-    const limit = chunks.size === 0 ? Math.min(4, missing.length) : 1;
-    for (const w of missing.slice(0, limit)) {
-      const area = world.chunk(w.x, w.z);
-      const view = makeChunk(area, exitTex);
-      scene.add(view);
-      chunks.set(w.key, view);
-      changed = true;
-    }
-    pendingChunks = missing.length > limit;
-    if (changed) shadowDirty = true;
-  }
-
   function borrowEnemy(kind, appearance) {
-    const model = kind === 'shambler' && art.legacyShambler ? kind : appearance;
+    const model = appearance;
     const reused = pool[model].pop();
     if (reused) {
       reused.root.visible = true;
-      reused.deadAt = -1;
-      reused.age = 0;
       reused.poseSignature = null;
       reused.headPopped = false;
       return reused;
     }
-    const source = kind === 'shambler' && art.legacyShambler ? art.legacyShambler : art[model];
+    const source = art[model];
     const root = new THREE.Group(), character = clone(source.scene);
-    root.add(character);
+    const shadow=new THREE.Mesh(shadowGeo,shadowMat);
+    shadow.rotation.x=-Math.PI/2; shadow.position.y=.03;
+    root.add(character,shadow);
     character.rotation.y = Math.PI;
     character.traverse(m => {
       if (!m.isMesh) return;
@@ -772,22 +760,16 @@ export function createPresentation(scene, art, layouts) {
       m.receiveShadow = true;
     });
     scene.add(root);
-    const currentPose = source === art[model] ? solvedEnemyPose({ kind, gait: 0 }, ENEMIES[kind].windup) : null;
-    const bones = currentPose?.rig.bones.map(name => character.getObjectByName(name));
-    const headBones = currentPose ? currentPose.rig.bones.flatMap((name, i) => name === 'Head' || name === 'Jaw' ? [i] : []) : [];
-    const targets = bones?.map(() => ({ position: new THREE.Vector3(), rotation: new THREE.Quaternion() }));
-    const mixer = bones ? null : new THREE.AnimationMixer(character);
-    const actions = {};
-    if (mixer) {
-      for (const clip of source.animations) {
-        actions[clip.name] = mixer.clipAction(clip).play();
-        actions[clip.name].setEffectiveWeight(clip.name === 'Walk' ? 1 : 0);
-      }
-    }
-    return { root, character, bones, headBones, headPopped: false, targets, mixer, model, actions, deadAt: -1, age: 0 };
+    const currentPose = solvedEnemyPose({ kind, gait: 0 }, ENEMIES[kind].windup);
+    const bones = currentPose.rig.bones.map(name => character.getObjectByName(name));
+    const headBones = currentPose.rig.bones.flatMap((name, i) => name === 'Head' || name === 'Jaw' ? [i] : []);
+    const targets = bones.map(() => ({ position: new THREE.Vector3(), rotation: new THREE.Quaternion() }));
+    const mesh=character.getObjectByProperty('isSkinnedMesh',true);
+    return { root, character, mesh, shadow, bones, headBones, headPopped:false, targets, model };
   }
 
   function releaseEnemy(v) {
+    if (v.mesh.castShadow) shadowDirty=true;
     v.root.visible = false;
     v.character.rotation.set(0, Math.PI, 0);
     v.character.position.set(0, 0, 0);
@@ -800,69 +782,63 @@ export function createPresentation(scene, art, layouts) {
 
   function updateEnemies(run, dt, aimedIds, aims, alpha, frozen) {
     tick++;
+    let casterSet=false;
     const desired = new Set();
     const corpses = run.corpses.filter(e => run.time - e.diedAt < 8).slice(-8);
     for (const e of [...run.enemies, ...corpses]) {
-      if (distance(e, run.player) > 28) continue;
+      if (distance(e, run.player) > 32) continue;
       desired.add(e.id);
       let v = enemyMeshes.get(e.id);
       if (!v) { v = borrowEnemy(e.kind, e.appearance ?? e.kind); enemyMeshes.set(e.id, v); }
       const d = distance(e, run.player), dead = e.diedAt !== undefined;
       v.root.rotation.y = -interpolateEnemyTransform(e, alpha, v.root.position);
 
-      if (dead && !v.bones) {
-        const time = run.time - e.diedAt, rate = e.kind === 'brute' ? 1.2 : e.kind === 'shrieker' ? 2.05 : 1.48;
-        const slump = 1 - (1 - Math.min(1, time * rate)) ** 2;
-        if (v.deadAt < 0) { v.deadAt = time; v.mixer.update(0); }
-        v.character.rotation.set((e.id % 3 ? 1 : -1) * slump * 1.54, Math.PI,
-          Math.sin(slump * 2.6) * (e.kind === 'shrieker' ? 0.51 : 0.13));
-        v.character.position.y = Math.min(0.15, slump * 0.19) - clamp((time - 7) * 0.30, 0, 0.34);
-        continue;
-      }
-      if (!v.bones) v.age += dt;
+      const cutoff = 5 + 2 * quality;
+      if (d > cutoff + 1) v.mesh.geometry = art[v.model].far;
+      else if (d < cutoff || !v.poseSignature) v.mesh.geometry = art[v.model].near;
+      v.shadow.visible = !dead && d < 14;
+      const caster = quality > 1 && !dead && d < 7 && !casterSet && lamp.intensity > 0 &&
+        (e.x - lamp.position.x) * (lamp.target.position.x - lamp.position.x) +
+        (e.z - lamp.position.z) * (lamp.target.position.z - lamp.position.z) > 0;
+      if (caster) { casterSet=true; shadowDirty=true; }
+      const leavingShadow = v.mesh.castShadow && !caster;
+      if (v.mesh.castShadow!==caster) { v.mesh.castShadow=caster; shadowDirty=true; }
       const skip = d < 12 || (d < 22 && burstPhase(e)) || e.attackAge !== undefined || dead ? 1 : 2;
       const gun = GUNS[run.player.weapon];
-      const initial = v.bones ? !v.poseSignature : v.age === dt;
+      const initial = !v.poseSignature;
       const sample = frozen || initial || (tick + e.id) % skip === 0 || aimedIds.includes(e.id) ||
         (d <= gun.range && aims.some(({ origin, ray }) =>
           (e.x - origin.x) * ray.x + (e.z - origin.z) * ray.z >= 0 &&
           Math.abs((e.x - origin.x) * ray.z - (e.z - origin.z) * ray.x) <= 1 + d * gun.spread));
-      if (v.bones) {
-        if (dead) {
-          e.fallAge = Math.min(1.5, run.time - e.diedAt);
-          v.character.position.y = -clamp((run.time - e.diedAt - 7) * 0.3, 0, 0.34);
-          if (e.headshot && !v.headPopped) {
-            for (const hi of v.headBones) v.bones[hi]?.scale.setScalar(0.001);
-            v.headPopped = true;
+      if (dead) {
+        e.fallAge = Math.min(1.5, run.time - e.diedAt);
+        v.character.position.y = -clamp((run.time - e.diedAt - 7) * 0.3, 0, 0.34);
+        if (e.headshot && !v.headPopped) {
+          for (const hi of v.headBones) v.bones[hi]?.scale.setScalar(0.001);
+          v.headPopped = true;
+        }
+      }
+      if (sample) {
+        const { joints, signature } = solvedEnemyPose(e, ENEMIES[e.kind].windup);
+        if (v.poseSignature !== signature) {
+          v.poseSignature = signature;
+          for (const [i, target] of v.targets.entries()) {
+            target.position.copy(joints[i].position);
+            target.rotation.copy(joints[i].rotation);
           }
         }
-        if (sample) {
-          const { joints, signature } = solvedEnemyPose(e, ENEMIES[e.kind].windup);
-          if (v.poseSignature !== signature) {
-            v.poseSignature = signature;
-            for (const [i, target] of v.targets.entries()) {
-              target.position.copy(joints[i].position);
-              target.rotation.copy(joints[i].rotation);
-            }
-          }
-        }
-        const blend = frozen || initial ? 1 : 1 - Math.exp(-dt / (STEP * (skip > 1 ? 1.45 : 0.66)));
-        for (const [i, bone] of v.bones.entries()) {
-          bone.position.lerp(v.targets[i].position, blend);
-          bone.quaternion.slerp(v.targets[i].rotation, blend);
-        }
-        continue;
       }
-      if (!sample) continue;
-      for (const [name, phase, weight] of legacyEnemyMotion(e, ENEMIES[e.kind].windup)) {
-        const action = v.actions[name];
-        if (!action) continue;
-        action.setEffectiveWeight(weight);
-        action.paused = true;
-        action.time = phase * action.getClip().duration;
+      const blend = frozen || initial ? 1 : 1 - Math.exp(-dt / (STEP * (skip > 1 ? 1.45 : 0.66)));
+      for (const [i, bone] of v.bones.entries()) {
+        bone.position.lerp(v.targets[i].position, blend);
+        bone.quaternion.slerp(v.targets[i].rotation, blend);
       }
-      v.mixer?.update(v.age);
-      v.age = 0;
+      // Three r162 stamps shadow skeletons with the next frame number. A pooled
+      // actor leaving that pass needs its new pose uploaded immediately.
+      if (leavingShadow) {
+        v.root.updateMatrixWorld(true);
+        v.mesh.skeleton.update();
+      }
     }
     for (const [id, v] of enemyMeshes) if (!desired.has(id)) { releaseEnemy(v); enemyMeshes.delete(id); }
   }
@@ -920,7 +896,8 @@ export function createPresentation(scene, art, layouts) {
       const distFade = clamp((18 - d) / 6, 0, 1);
       const beamLit = beam && coneReaches(run.world, beam.origin, beam.ray, item.x, item.y + 0.4, item.z, beam.range, cosAngle);
       const flareLit = run.signalFlares.some(f => Math.hypot(f.x - item.x, f.z - item.z) < 8);
-      const strength = Math.max(d < 1.8 ? 0.50 : 0, beamLit ? 0.92 : 0, flareLit ? 0.85 : 0, flashBoost * (d < 12 ? 0.92 : 0)) * distFade;
+      view.group.position.set(item.x,item.y,item.z);
+      const strength = Math.max(isSupply(item.kind) ? .26 : .83, beamLit ? 0.92 : 0, flareLit ? 0.85 : 0, flashBoost * (d < 12 ? 0.92 : 0)) * distFade;
       view.icon.visible = strength > 0.02;
       view.icon.material.opacity = strength;
       if (view.model) {
@@ -1005,7 +982,8 @@ export function createPresentation(scene, art, layouts) {
 
   function events(batch) {
     for (const event of batch) {
-      if (event.type === 'shot') {
+      if (event.type === 'doorBurst') { for(const id of event.doors) gatePulse[id]=1.35; }
+      else if (event.type === 'shot') {
         flashState.shot = { ...event, elapsed: 0, fresh: true };
         if (quality > 1) debris({ x: event.x, y: event.y, z: event.z }, event.weapon);
       } else if (event.type === 'dry' && event.spark) {
@@ -1078,7 +1056,7 @@ export function createPresentation(scene, art, layouts) {
     light.target.position.set(ox + rx, oy + ry, oz + rz);
     light.angle = beam.angle;
     light.distance = beam.range;
-    light.intensity = (focus ? 460 : 300) * power * scale;
+    light.intensity = (focus ? 84 : 48) * power * scale;
     const moved = !lastLamp.active || lastLamp.mode !== beam.mode || shadowDirty
       || Math.abs(ox - lastLamp.ox) + Math.abs(oy - lastLamp.oy) + Math.abs(oz - lastLamp.oz) > 0.015
       || Math.abs(rx - lastLamp.rx) + Math.abs(ry - lastLamp.ry) + Math.abs(rz - lastLamp.rz) > 0.008;
@@ -1183,8 +1161,10 @@ export function createPresentation(scene, art, layouts) {
     if (run !== currentRun) reset(run);
     const p = run.player;
     const frozen = run.status !== 'playing';
-    if (run.world.arena) syncArenaPillars(run.world.arena, run);
-    else updateChunks(run.world, p);
+    syncArenaPillars(run.world.arena, run);
+    arenaGroup.userData.dust.position.y=.09*Math.sin(run.time*.81);
+    arenaGroup.userData.dust.rotation.y=run.time*.006;
+    mood(run, settings, dt, beam);
     updateEnemies(run, dt, [aimHit?.e?.id], [aim].filter(Boolean), enemyAlpha, frozen);
     updateTools(run, dt, settings, tracking, active, inspecting, stereo, calibration, beam);
     updateSignals(run);
@@ -1197,15 +1177,6 @@ export function createPresentation(scene, art, layouts) {
       attackerMarker.position.set(attacker.x, attacker.y + 0.08, attacker.z);
       const width = clamp(attackerMarker.position.distanceTo(viewpoint) * 0.31, 0.12, 0.48);
       attackerMarker.scale.set(width, width / 4, 1);
-    }
-
-    const ex = run.world.exit;
-    exitLight.intensity = !menu && ex && Math.hypot(p.x - ex.doorX, p.z - ex.doorZ) < 28 ? 2.1 : 0;
-
-    const ambiance = menu ? 'menu' : settings.visibility ? 'bright' : 'dark';
-    if (tone !== ambiance) {
-      tone = ambiance;
-      ambient.intensity = menu ? 0.38 : settings.visibility ? 0.065 : 0.015;
     }
 
     for (let i = effects.length - 1; i >= 0; i--) {
@@ -1290,6 +1261,6 @@ export function createPresentation(scene, art, layouts) {
         shadowDirty = true;
       }
     },
-    streamingStats() { return { chunks: chunks.size }; },
+
   };
 }
