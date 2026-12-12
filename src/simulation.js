@@ -1,8 +1,9 @@
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
-import { CAST, ROOMS, nextRoom, pressure } from './night.js';
+import { GAITS, SPRINTS, WALKS } from './gaits.js';
+import { CAST, OUTFITS, ROOMS, nextRoom, pressure } from './night.js';
 import {
   animatedAnchors, attackContact, attackDirection, burstPhase, BURST_BRAKE, BURST_LOAD, BURST_RUN,
-  enemyMotion, HIT_SEGMENTS, hitRadii, strideLength, updateEnemyFooting,
+  enemyMotion, HIT_SEGMENTS, hitRadii, updateEnemyFooting,
 } from './enemy-motion.js';
 import { MAX_ACTIVE_ZOMBIES, syncActiveRoster } from './horde.js';
 import { ARENA_SHIFT_INTERVAL } from './arena.js';
@@ -10,7 +11,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.1.0';
+export const BUILD = '3.2.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -29,12 +30,19 @@ export const ENEMIES = {
   brute: { speed: 0.49, chaseSpeed: 1.20, height: 2.0, width: 0.36, hp: 6, windup: 0.82, reach: 1.35 },
 };
 
-// Infinite flashlight starts at classic balanced cone; optics pickups extend range & intensity.
+// Hard cutoffs measured from the lens, in metres. Three's distance
+// attenuation starts fading the beam before it reaches each cutoff.
+export const OPTICS = [
+  { wide: 1.65, focus: 2, powerScale: .22 },
+  { wide: 3.4, focus: 4.5, powerScale: .45 },
+  { wide: 5.8, focus: 7.5, powerScale: .72 },
+  { wide: 9, focus: 12, powerScale: 1 },
+];
 export const UPGRADES = {
   stride: { name: 'Adrenaline', cap: 2, color: '#6ce4be', description: '+6% movement speed' },
   magnet: { name: 'Scavenger', cap: 2, color: '#abbafe', description: '+0.65 m pickup radius' },
   ward: { name: 'Second wind', cap: 2, color: '#ffc49a', description: '+0.7 s protection after armor breaks' },
-  light: { name: 'Flashlight optics', icon: '☀', cap: 3, color: '#a8d5ff', description: '+22% beam reach & brighter lens' },
+  light: { name: 'Flashlight optics', icon: '☀', cap: OPTICS.length - 1, color: '#a8d5ff', description: 'A brighter beam with longer reach in both modes' },
   damage: { name: 'Hot loads', icon: '▲', cap: 3, color: '#ff8b70', description: '+damage & impact stagger' },
   pierce: { name: 'Piercing rounds', icon: '»', cap: 2, color: '#ffb36c', description: '+1 target per shot' },
   reload: { name: 'Speed loader', icon: '↻', cap: 3, color: '#f1cd86', description: '15% faster reload' },
@@ -83,11 +91,11 @@ export function signalFlarePower(age) {
 
 export function beamSettings(mode = 'wide', run = null) {
   const focus = mode === 'focus';
-  const level = run?.player?.upgrades?.light || 0;
+  const lens = OPTICS[run?.player?.upgrades?.light ?? 0];
   return {
-    range: (focus ? 22 : 15) * (1 + level * 0.22),
+    range: focus ? lens.focus : lens.wide,
     angle: focus ? 0.25 : 0.49,
-    powerScale: 1 + level * 0.24,
+    powerScale: lens.powerScale,
   };
 }
 
@@ -318,9 +326,9 @@ function spawnWaveRewards(run, clearedWave) {
 
   if (p.armor < 1 && clearedWave % 2 === 0 && clearedWave <= 3) place('armor1');
 
-  // Guaranteed early flashlight optics + gun upgrades between every wave
+  // Reserve one slot for optics until the player has all three lenses.
   const upgradePool = Object.keys(UPGRADES).filter(u => (p.upgrades[u] || 0) < UPGRADES[u].cap);
-  if (clearedWave === 1 && upgradePool.includes('light')) {
+  if (upgradePool.includes('light')) {
     place('light');
     const rest = upgradePool.filter(u => u !== 'light');
     if (rest.length) place(rest[Math.floor(run.rng() * rest.length)]);
@@ -350,6 +358,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     world,
     populate,
     rng: random(seed + ':run'),
+    cast: { random: random(seed + ':cast'), bags: {}, last: {}, wardrobe: {}, lastWalk: {} },
     time: 0,
     status: 'playing',
     player: {
@@ -393,7 +402,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     wave: { number: 1, queue: [], burstTimer: 0, intermission: 0 },
     arenaShift: { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false, room: ROOMS[0],
       circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle') },
-    nextRelief: 17, lastAppearance: {}, nextFootfall: 0,
+    nextRelief: 17, nextFootfall: 0,
     nextId: 1,
     nextAttack: 0,
     nextTacticsTick: 0,
@@ -407,14 +416,24 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
 export function addEnemy(run, kind, x, z, meta = {}) {
   const prof = waveProfile(meta.wave ?? run.wave.number);
   const hp = prof.hp[kind];
-  const alt = kind + '-alt';
-  const appearance = run.lastAppearance[kind] === kind ? alt :
-    run.lastAppearance[kind] === alt ? kind : run.rng() < .5 ? kind : alt;
-  run.lastAppearance[kind] = appearance;
+  // Deal each silhouette once per bag without repeating at the boundary.
+  // Presentation choices have their own stream so they don't reroll the room.
+  const { bags, last, wardrobe, lastWalk, random: draw } = run.cast;
+  if (!bags[kind]?.length) bags[kind] = Object.keys(CAST).filter(key => key.split('-')[0] === kind);
+  const pool = bags[kind].filter(key => key !== last[kind]);
+  const appearance = pool[Math.floor(draw() * pool.length)];
+  bags[kind].splice(bags[kind].indexOf(appearance), 1);
+  last[kind] = appearance;
+  const styles = WALKS[appearance];
+  const walk = lastWalk[appearance] === styles[0] && styles.length > 1 ? styles[1] : styles[0];
+  lastWalk[appearance] = walk;
+  const outfit = wardrobe[appearance] === undefined ? Math.floor(draw() * OUTFITS.length) :
+    (wardrobe[appearance] + 1 + Math.floor(draw() * (OUTFITS.length-1))) % OUTFITS.length;
+  wardrobe[appearance] = outfit;
   const enemy = {
     id: run.nextId++,
     kind,
-    appearance,
+    appearance, walk, outfit,
     x,
     z,
     y: run.world.height(x, z),
@@ -423,7 +442,7 @@ export function addEnemy(run, kind, x, z, meta = {}) {
     maxHp: hp,
     waveSpeed: prof.speedScale,
     flankSide: (run.nextId % 2) ? 1 : -1,
-    pace: 0.84 + run.rng() * 0.28,
+    pace: (0.86 + run.rng() * 0.30) * GAITS[walk].speed,
     gait: run.rng() * Math.PI * 2,
     moveSpeed: 0,
     stride: 0,
@@ -690,7 +709,9 @@ function takeLoot(run, confirm) {
     } else if (k in UPGRADES && p.upgrades[k] < UPGRADES[k].cap) {
       p.upgrades[k]++;
       run.metrics.upgrades++;
-      const effect = k === 'capacity'
+      const effect = k === 'light'
+        ? p.upgrades.light + '/' + UPGRADES.light.cap + ' · ' + beamSettings('wide', run).range + ' m wide'
+        : k === 'capacity'
         ? magazineCapacity(p) + (p.weapon === 'shotgun' ? ' shells' : ' rounds')
         : UPGRADES[k].description;
       take(run, l, UPGRADES[k].name + ' · ' + effect);
@@ -839,13 +860,26 @@ function attack(run, enemy, gap, dt) {
   return false;
 }
 
-function navigate(run, e, tx, tz, dt) {
+function navigate(run, e, tx, tz, dt, lamps) {
   const cfg = ENEMIES[e.kind], { time, world } = run;
   const arena = world.arena;
   const gap = distance(e,run.player);
   const heat = pressure(run);
   const room = run.arenaShift.room;
   const clear = gap < 11 && world.clearWalk(e,run.player,cfg.width);
+  // Hush recoils once in a clear beam. Holding the light on it cannot
+  // permanently pin it, and the pause telegraphs the following lunge.
+  if (e.appearance === 'shambler-hush' && !e.freezeUntil && gap > 1.8 && gap < 7.5 &&
+      lamps.some(beam => inBeam(world,beam,{x:e.x,y:e.y+1.02,z:e.z}))) {
+    e.freezeUntil = time + .82;
+    e.ambushUntil = e.freezeUntil + 2.1;
+    e.stumble = 0;
+  }
+  if (time < e.freezeUntil) {
+    e.moveSpeed = e.stride = 0;
+    e.footing = e.plantLocks = null;
+    return;
+  }
   if (e.kind === 'shrieker' && time >= e.nextBurst && clear && gap > 3.4 && !e.stun && !e.recover) {
     e.burstStart = time + BURST_LOAD;
     e.burst = e.burstStart + BURST_RUN;
@@ -881,7 +915,10 @@ function navigate(run, e, tx, tz, dt) {
     }
   }
 
-  const desired = Math.atan2(stepTarget.x - e.x, e.z - stepTarget.z);
+  // Weave only in an open lane. Commit to the normal straight, audible sprint.
+  const weave = e.appearance === 'shrieker-scuttler' && clear && gap>2.8 && !burstPhase(e)
+    ? .61*Math.sin(3.8*time+e.id) : 0;
+  const desired = Math.atan2(stepTarget.x - e.x, e.z - stepTarget.z) + weave;
   let vx = Math.sin(desired), vz = -Math.cos(desired);
   const sepWeight = inArenaDoorway ? 0.20 : 1.15;
   for (const other of run.enemies) {
@@ -900,18 +937,23 @@ function navigate(run, e, tx, tz, dt) {
 
   const burst = burstPhase(e, time), isBurst = burst === 'Sprint';
   const phase = e.gait;
-  const stepPace = 1 + (e.kind === 'brute' ? 0.14 : 0.11) * Math.sin(2 * phase) + (e.kind === 'shambler' ? 0.14 : 0.06) * Math.sin(phase);
+  const walk = GAITS[e.walk];
+  const stepPace = 1 + walk.bounce * Math.sin(2 * phase) + walk.bias * Math.sin(phase);
   const progress = e.stumble > 0 ? 1 - e.stumble / e.stumbleDuration : 0;
   const stumblePace = progress > 0 ? 1 - 0.43 * Math.sin(Math.PI * progress) + 0.16 * Math.sin(2 * Math.PI * progress) : 1;
 
   const waveMult = e.waveSpeed || 1;
   const maxRunSpeed = run.rules.speedLimit * room.pace * (1 + heat*.77);
-  const surge = e.ambushUntil > time ? 1.23 : 1;
-  const baseSpeed = cfg.chaseSpeed * run.rules.aggroScale * waveMult * room.pace * (1 + heat*.63) * surge;
-  const speedTarget = (isBurst ? maxRunSpeed * 1.6 : baseSpeed * e.pace * stepPace * stumblePace)
+  const surge = e.ambushUntil > time ? (e.freezeUntil ? 1.49 : 1.23) : 1;
+  const baseSpeed = cfg.chaseSpeed * run.rules.aggroScale * waveMult * room.pace * (1 + heat*.63);
+  // Apply individual rhythm after limiting wave pressure so the entire
+  // horde doesn't converge on one speed in late waves.
+  const cruise = Math.min(baseSpeed, maxRunSpeed * .94) * surge;
+  const sprint = maxRunSpeed * (1.44 + .16*e.pace);
+  const speedTarget = (isBurst ? sprint : cruise * e.pace * stepPace * stumblePace)
     * (e.slow > 0 ? 0.58 : 1) * (e.stun > 0 ? 0.45 : 1) * (e.recover > 0.32 ? 0.35 : 1);
   const previous = e.moveSpeed;
-  const targetSpeed = Math.min(isBurst ? maxRunSpeed * 1.6 : maxRunSpeed, burst === 'BurstLoad' ? 0.22 : burst === 'Brake' ? speedTarget * 0.66 : speedTarget);
+  const targetSpeed = Math.min(isBurst ? sprint : maxRunSpeed, burst === 'BurstLoad' ? 0.22 : burst === 'Brake' ? speedTarget * 0.66 : speedTarget);
   const speed = e.moveSpeed += clamp(targetSpeed - e.moveSpeed, -dt * 5.6, dt * (e.kind === 'brute' ? 2.6 : 5.4));
   if (previous < 0.13 && speed >= 0.13) e.startAge = 0;
 
@@ -936,11 +978,15 @@ function navigate(run, e, tx, tz, dt) {
     e.nextStumble = time + 3.7 + run.rng() * 6.5;
   }
   e.stride = moved / dt;
-  const sprintStride = 1.95 * cfg.height / ENEMIES.shambler.height;
-  const stride = isBurst || burst === 'Brake' ? sprintStride : strideLength(e.kind);
+  const sprintStride = GAITS[SPRINTS[e.appearance]]?.stride ?? 1.95 * cfg.height / ENEMIES.shambler.height;
+  const running = isBurst || burst === 'Brake';
+  const stride = running ? sprintStride : walk.stride;
   e.gait += moved * Math.PI * 2 / stride;
-  if (Math.floor(phase/Math.PI) !== Math.floor(e.gait/Math.PI) && gap < 10 && time >= run.nextFootfall) {
-    emit(run, 'footfall', { x:e.x, y:.15, z:e.z, appearance:e.appearance, kind:e.kind });
+  const landed = offset => Math.floor(phase/(2*Math.PI)+offset) !== Math.floor(e.gait/(2*Math.PI)+offset);
+  const right = landed(running ? .5 : walk.offset);
+  if ((right || landed(0)) && gap < 10 && time >= run.nextFootfall) {
+    const drag = !running && walk.lift[Number(right)] < .055;
+    emit(run, 'footfall', { x:e.x, y:.15, z:e.z, drag, pace:e.pace, kind:e.kind });
     run.nextFootfall = time + .085;
   }
   e.y = world.height(e.x, e.z);
@@ -991,7 +1037,7 @@ function updateEnemies(run, dt, lamps) {
     }
 
     const nav = e.tactic || p;
-    navigate(run, e, nav.x, nav.z, dt);
+    navigate(run, e, nav.x, nav.z, dt, lamps);
     if (!e.hiding && voiceAllowed.has(e.id)) voiceCadence(run, e, gap);
   }
 }
@@ -1022,9 +1068,15 @@ function rollKind(run) {
 function supply(run) {
   const p = run.player;
   const available = Object.keys(UPGRADES).filter(k => p.upgrades[k] < UPGRADES[k].cap);
-  const kind = available.length ? available[Math.floor(run.rng()*available.length)] : p.armor ? 'ammo' : 'armor1';
-  const site = run.world.arena.openFloorPoints(60).filter(t => !run.world.blocks(t.x,t.z,.3))
-    .sort((a,b) => Math.abs(distance(a,p)-5) - Math.abs(distance(b,p)-5))[0];
+  const kind = !p.upgrades.light ? 'light' :
+    available.length ? available[Math.floor(run.rng()*available.length)] : p.armor ? 'ammo' : 'armor1';
+  const sites = run.world.arena.openFloorPoints(run.world.arena.tiles.length)
+    .filter(t => !run.world.blocks(t.x,t.z,.3));
+  // The first lens must be discoverable even when the room is almost black.
+  const reach = kind === 'light' ? 3.6 : 5;
+  sites.sort((a,b) => Math.abs(distance(a,p)-reach) - Math.abs(distance(b,p)-reach));
+  const site = kind === 'light' ? sites.find(t => distance(t,p) > 1.5 &&
+    run.world.clearWalk(p,t,.28)) ?? sites[0] : sites[0];
   if (!site) return;
   setLoot(run,kind,site.x,site.z,undefined,24);
   emit(run,'supply',{x:site.x,y:.5,z:site.z,kind});
@@ -1186,7 +1238,8 @@ export function stepRun(run, input = {}, dt = STEP) {
       emit(run, 'step', { x: p.x, y: p.y, z: p.z, running });
     }
   }
-  if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105));
+  if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105)
+    && (l.kind !== 'light' || p.upgrades.light < UPGRADES.light.cap));
 
   if ((input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
     shoot(run, input.aim);

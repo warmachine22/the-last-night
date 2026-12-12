@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BUILD, createRun, GUNS, inspectFlashlights, LOOT, resolvePlayerBeam, STEP, stepRun, traceAim,
+  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
 import { createPresentation, loadArt } from './presentation.js';
 import { clamp } from './world.js';
@@ -708,7 +708,7 @@ function updateHUD(force = false) {
   $('rounds').firstChild.textContent = rounds(p.ammo) + ' ';
   $('rounds').lastChild.textContent = '/ ' + p.equippedReserve;
   const seconds=Math.ceil(run.wave.intermission || run.arenaShift.nextAt-run.time);
-  const light = (p.flashlight ? p.beam.toUpperCase() : 'OFF') + (run.wave.intermission ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
+  const light = (p.flashlight && p.beam !== 'off' ? p.beam.toUpperCase() + ' ' + beamSettings(p.beam,run).range + 'm' : 'OFF') + (run.wave.intermission ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
   text('light-text', light);
   $('charge').style.transform = 'scaleX(' + (run.arenaShift.nextAt-run.time)/30 + ')';
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));

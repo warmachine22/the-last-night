@@ -6,6 +6,19 @@ A single-player, endless survival game built for standing VR on Quest, with a mo
 
 Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. Enemy pressure rises with time and wave number. Holding the last enemy alive eventually brings reinforcements. Clearing a wave gives you 7.5 seconds to collect supplies.
 
+The ceiling lights are out until the first shift. Later, at most two fixtures can flicker in a room. Blackout stays dark. **Reduced flashes** replaces the flicker with dim, steady light. **Brighter night** lifts shadows without extending the flashlight itself.
+
+Listen for the supply chime. If you have no optics at 17 seconds, a blue flashlight pickup appears nearby. Wave rewards include optics until you reach level three. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
+
+| Optics | Wide | Focus |
+| --- | ---: | ---: |
+| Start | 1.65 m | 2 m |
+| 1 | 3.4 m | 4.5 m |
+| 2 | 5.8 m | 7.5 m |
+| 3 | 9 m | 12 m |
+
+Eight infected share three families. Listen for uneven steps and dragging feet. Hush wears a blindfold and freezes briefly the first time the light catches it on approach. Scuttler runs low and weaves until it commits to a sprint.
+
 Walk over supplies and upgrades. Equipment needs confirmation. Upgrades stack during the run, then reset. You get one life and a vest absorbs one hit. After death you can inspect the scene, replay the seed or start a new run. Replaying repeats the initial layout and room order. Movement and combat affect later encounters and which tiles are safe to raise.
 
 The top ten times per size are saved in that browser, with kills breaking ties. Clearing site data clears the records. There is no account, online leaderboard, subscription service or server-side storage.
@@ -67,6 +80,7 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 - `src/night.js` defines the six conditions, cast and time pressure. Gameplay and reinforcement rules live in `src/simulation.js`.
 - `src/arena.js` handles wall formation, connectivity, collision and navigation. `src/presentation.js` manages rendering, lighting, animation playback and level of detail.
+- `src/gaits.js` defines step timing and poses. `src/enemy-motion.js` compiles these into shared animation clips at load time. The renderer and collision checks sample the same poses.
 - The baked models and textures are checked in. Optional offline regeneration from the repository root uses `node scripts/cast.mjs` for characters and `node scripts/materials.mjs` for surface maps. The latter needs the ImageMagick `convert` executable. Neither script runs on Vercel.
 - Append `?perf` to the game URL to view headset frame rate, 95th-percentile frame time, missed frames and active enemy count. The readout appears between gameplay notices and updates about every five seconds.
 

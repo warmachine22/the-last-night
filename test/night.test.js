@@ -90,11 +90,12 @@ test('the active enemy limit survives late-wave bursts and a full reinforcement 
   assert.ok(pressure(run) > 0.97);
 });
 
-test('each rig has two distinct skinned models, with matching animation bones and finite poses', () => {
+test('each of the eight models has matching animation bones, dye regions and a finite pose', () => {
   const seen = new Set();
   const run = createRun('lineup', { populate: false });
   for (const [kind, stats] of Object.entries(ENEMIES)) {
-    for (let i = 0; i < 2; i++) {
+    const models = Object.keys(CAST).filter((key) => key.split('-')[0] === kind);
+    for (let i = 0; i < models.length; i++) {
       const actor = addEnemy(run, kind, i, -2);
       const key = actor.appearance;
       assert.ok(CAST[key] && !seen.has(key));
@@ -106,10 +107,14 @@ test('each rig has two distinct skinned models, with matching animation bones an
       const { joints, rig: pose } = solvedEnemyPose(actor, stats.windup);
       assert.deepEqual(new Set(rig), new Set(pose.bones));
       assert.equal(json.meshes.length, 1);
+      const { fabric } = json.nodes.find((n) => n.mesh === 0).extras;
+      const vertices = json.accessors[json.meshes[0].primitives[0].attributes.COLOR_0].count;
+      assert.ok(fabric.length);
+      assert.ok(fabric.every(([start, count, zone]) => start >= 0 && start + count <= vertices && zone <= 2));
       assert.ok(joints.every((j) => j.matrix.elements.every(Number.isFinite)));
     }
   }
-  assert.equal(seen.size, 6);
+  assert.equal(seen.size, 8);
 });
 
 test('Shriekers signal their sprint, accelerate down an open passage, then brake', () => {

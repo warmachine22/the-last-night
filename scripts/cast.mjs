@@ -1,4 +1,4 @@
-// Bake six original single-draw skinned characters against the simulation bind poses.
+// Bake original single-draw skinned characters against the simulation bind poses.
 import * as T from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -33,24 +33,48 @@ for (const [key, name] of Object.entries(CAST)) {
     k = H.y / 1.496,
     w = Math.abs(world('ArmL').x) / 0.23;
   const rings = [],
+    fabric = [],
     idx = [],
     pos = [],
     uv = [],
     colors = [],
     weights = [],
     joints = [];
-  const [listen, porter, whistle, veil, diver, boss] = Object.values(CAST).map((x) => x === name);
-  const skin = whistle ? 0x946553 : porter ? 0x625342 : boss ? 0x796956 : 0x77745d;
-  const cloth = [0x485553, 0x65452f, 0x6d2c20, 0x696d61, 0x282e36, 0x835229][Object.values(CAST).indexOf(name)];
+  const listen = name === 'Listener',
+    porter = name === 'Porter',
+    whistle = name === 'Whistler',
+    veil = name === 'Veil',
+    diver = name === 'Diver',
+    boss = name === 'Foreman',
+    hush = name === 'Hush',
+    scuttler = name === 'Scuttler';
+  const skin = hush
+    ? 0x787563
+    : scuttler
+      ? 0x796452
+      : whistle
+        ? 0x805847
+        : porter
+          ? 0x625342
+          : boss
+            ? 0x796956
+            : 0x77745d;
+  const cloth = 0x485553;
   const blood = 0x481314,
     ink = 0x170e10,
     boneWhite = 0xc8b183,
     iron = 0x4e4841,
     brass = 0x926038;
   const pant = diver ? 0x313940 : whistle ? 0x463331 : veil ? 0x746658 : boss ? 0x393d3b : 0x332f2d;
+  // Each colour region replaces only fabric, never the surrounding skin.
+  function fabricRegion(first, count, color) {
+    const zone = [cloth, pant, 0x532c21].indexOf(color);
+    if (zone !== -1) fabric.push([first, count, zone, color]);
+  }
   // Rings run bottom to top. Each contour carries a pair of bones and a blend.
   function shell(id, profile, color, n = 12, rough = 0.04, sculpt = null) {
     const first = pos.length / 3;
+    fabricRegion(first, profile.length * (n + 1), color);
     // Record the coarse contours for distant actors. Tiny facial details drop out first.
     if (profile.some((row) => row[3] > 0.014 || row[4] > 0.02)) rings.push([first, n, profile.length]);
     profile.forEach(([x, y, z, rx, rz, tone = 1, other = id, blend = 0], j) => {
@@ -63,6 +87,12 @@ for (const [key, name] of Object.entries(CAST)) {
         const shade = sculpt?.(p, j, u, v, a) ?? 1;
         pos.push(...p.toArray());
         const tint = new T.Color(color).multiplyScalar(tone * shade * (0.9 + 0.18 * rng()));
+        // Dirt collects under folds and along torn hems. Vary the wear by
+        // height and circumference so stains follow the skinned surface.
+        if (color === cloth || color === pant || color === 0x532c21) {
+          const wear = Math.sin(7 * a + 17 * y) * Math.cos(3 * a - 27 * y) + 0.47 * Math.cos(13 * a - 5 * y);
+          tint.multiplyScalar(0.85 + 0.21 * wear - 0.23 * Math.max(0, 1 - y / 0.48));
+        }
         colors.push(...tint.toArray());
         uv.push((i / n) * 1.7, (j / (profile.length - 1)) * 1.35);
         joints.push(bones.indexOf(bone(id)), bones.indexOf(bone(other)), 0, 0);
@@ -104,6 +134,7 @@ for (const [key, name] of Object.entries(CAST)) {
     const tube = new T.TubeGeometry(line, points.length * 2, radius, segments, false);
     const base = pos.length / 3;
     const { position, uv: coords } = tube.attributes;
+    fabricRegion(base, position.count, color);
     for (let i = 0; i < position.count; i++) {
       pos.push(position.getX(i), position.getY(i), position.getZ(i));
       colors.push(...new T.Color(color).multiplyScalar(0.76 + 0.24 * rng()).toArray());
@@ -113,7 +144,7 @@ for (const [key, name] of Object.entries(CAST)) {
     }
     for (const index of tube.index.array) idx.push(base + index);
   }
-  const girth = porter ? 1.17 : whistle ? 0.82 : diver ? 1.15 : 1;
+  const girth = hush ? 1.09 : scuttler ? 0.86 : porter ? 1.17 : whistle ? 0.82 : diver ? 1.15 : 1;
   const torso = whistle ? skin : cloth;
   shell(
     'Spine',
@@ -137,6 +168,8 @@ for (const [key, name] of Object.entries(CAST)) {
     0.08,
     (p, j, u, v, a) => {
       if (j === 0) p.y -= 0.052 * (1 + Math.sin(a * 11));
+      if (j < 3 && !whistle) return 0.67 + 0.26 * Math.cos(7 * a + j);
+      if (j > 8) return 0.71 + 0.25 * Math.abs(u);
       return v > 0.98 ? 0.6 : 1;
     },
   );
@@ -159,7 +192,7 @@ for (const [key, name] of Object.entries(CAST)) {
         return 1;
       },
     );
-  if (listen || boss) band('Spine', 0, 1.26 * k, 0.023 * k, 0.223 * w, 0.153 * k, 0.015, 0xadb599, 20);
+  if (listen || boss || scuttler) band('Spine', 0, 1.26 * k, 0.023 * k, 0.223 * w, 0.153 * k, 0.015, 0xadb599, 20);
   if (veil) {
     shell(
       'Hips',
@@ -177,6 +210,37 @@ for (const [key, name] of Object.entries(CAST)) {
         return 0.75 + 0.22 * Math.sin(12 * a);
       },
     );
+  }
+  if (hush) {
+    // Torn hospital smock with a doubled hem and a diagonal restraint.
+    shell(
+      'Hips',
+      [
+        [0, 0.57, 0, 0.255, 0.193, 0.49],
+        [0, 0.68, 0, 0.239, 0.191, 0.7],
+        [0, 0.85, 0, 0.221, 0.166, 0.93],
+        [0, 1, 0, 0.183, 0.14, 0.68],
+      ],
+      cloth,
+      28,
+      0.065,
+      (p, j, u, v, a) => {
+        if (!j) p.y += 0.055 * Math.cos(a * 9) + 0.045 * u;
+        return 0.81 + 0.18 * Math.sin(10 * a);
+      },
+    );
+    for (const d of [-1, 1])
+      curve(
+        'Spine',
+        [
+          [-0.18, 1.33 + d * 0.015, 0.113],
+          [-0.05, 1.23 + d * 0.015, 0.176],
+          [0.1, 1.123 + d * 0.015, 0.146],
+          [0.16, 1.07 + d * 0.015, 0.065],
+        ],
+        0.016,
+        0x412f28,
+      );
   }
   if (whistle) {
     for (const s of [-1, 1])
@@ -243,6 +307,35 @@ for (const [key, name] of Object.entries(CAST)) {
     ],
     skin,
   );
+  if (boss || porter || hush) {
+    // Raised, ragged collar and a dark wound climbing up one side of the throat.
+    shell(
+      'Neck',
+      [
+        [0, 1.37 * k, 0.024, 0.117 * w, 0.112 * k, 0.6],
+        [0, 1.433 * k, 0.033, 0.096 * w, 0.095 * k, 0.79],
+        [0, 1.455 * k, 0.039, 0.107 * w, 0.092 * k, 0.88],
+        [0, 1.463 * k, 0.039, 0.073 * w, 0.071 * k, 0.5],
+      ],
+      cloth,
+      18,
+      0.04,
+      (p, j, u, v, a) => {
+        if (j > 1) p.y += 0.015 * Math.sin(8 * a) - 0.034 * v;
+        return v > 0.86 ? 0.55 : 1;
+      },
+    );
+    curve(
+      'Neck',
+      [
+        [-0.04 * w, 1.424 * k, 0.091],
+        [-0.031 * w, 1.477 * k, 0.094],
+        [-0.051 * w, 1.525 * k, 0.1],
+      ],
+      0.012,
+      blood,
+    );
+  }
   if (listen || diver)
     band('Neck', 0, 1.439 * k, 0.039, (diver ? 0.186 : 0.109) * w, 0.116 * k, 0.059 * k, diver ? brass : cloth);
   for (const s of [-1, 1]) {
@@ -268,8 +361,8 @@ for (const [key, name] of Object.entries(CAST)) {
         0.08,
       );
     }
-    const muscle = w * (whistle ? 0.81 : diver ? 1.26 : 1);
-    limb(A, B, 0.077 * muscle, whistle || (porter && s === 1) ? skin : cloth, [
+    const muscle = w * (hush ? 1.18 : scuttler ? 0.78 : whistle ? 0.81 : diver ? 1.26 : 1);
+    limb(A, B, 0.077 * muscle, whistle || scuttler || (porter && s === 1) ? skin : cloth, [
       [1.12, 0.45, 0.5, 1],
       [1, 0.71, 0.6, 0.5],
       [0.8, 0.69],
@@ -280,7 +373,7 @@ for (const [key, name] of Object.entries(CAST)) {
       [-0.17, 0.91],
       [-0.26, 0],
     ]);
-    limb(B, C, 0.064 * muscle, diver || veil ? cloth : skin, [
+    limb(B, C, 0.064 * muscle, diver || veil || hush ? cloth : skin, [
       [1.12, 0.4, 0.45, 1],
       [1, 0.58, 0.6, 0.6],
       [0.86, 0.6],
@@ -312,7 +405,25 @@ for (const [key, name] of Object.entries(CAST)) {
       form(C, x, y, z, 0.011 * w, (0.052 + rng() * 0.018) * k, 0.014, diver ? pant : skin, 6, i * 0.006 * w);
       form(C, x + i * 0.005 * w, y - 0.053 * k, z + 0.008, 0.008 * w, 0.021, 0.01, blood, 5);
     }
-    if (veil || boss || (porter && s === -1)) {
+    if (scuttler) {
+      // Splintered black nails trail the hand as it sweeps past the floor.
+      for (let i = -1.5; i <= 1.5; i++) {
+        const x = wrist.x + i * 0.018 * w,
+          y = wrist.y - 0.16 * k;
+        curve(
+          C,
+          [
+            [x, y, wrist.z + 0.05],
+            [x + i * 0.007, y - 0.039, wrist.z + 0.064],
+            [x + i * 0.013, y - 0.084, wrist.z + 0.092],
+          ],
+          0.007,
+          ink,
+          5,
+        );
+      }
+    }
+    if (veil || boss || hush || (porter && s === -1)) {
       limb(B, C, 0.064 * muscle, veil ? 0x584038 : 0x302723, [
         [0.92, 0.64],
         [0.88, 0.74],
@@ -388,7 +499,7 @@ for (const [key, name] of Object.entries(CAST)) {
     }
   }
   // Skull coordinates in millimetres. Recess the orbits, temples and cheeks.
-  const X = k * (whistle ? 0.91 : porter ? 1.09 : 1),
+  const X = k * (whistle ? 0.98 : porter ? 1.14 : scuttler ? 1.11 : 1.04),
     face = (x, y, z) => [(x * X) / 1000, H.y + (y * k) / 1000, H.z + (z * k) / 1000];
   const feature = (x, y, z, rx, ry, rz, c, n = 10, tilt = 0, id = 'Head') =>
     form(id, ...face(x, y, z), (rx * X) / 1000, (ry * k) / 1000, (rz * k) / 1000, c, n, (tilt * X) / 1000);
@@ -443,15 +554,28 @@ for (const [key, name] of Object.entries(CAST)) {
   );
   for (const d of [-1, 1]) {
     feature(91 * d, 118, -4, 15, 30, 13, skin);
-    feature(36 * d, 139, 76, 29, 24, 14, ink, 14);
+    feature(36 * d, 139, 76, 32, 27, 14, ink, 14);
     feature(38 * d, 160, 79, 23, 13, 17, skin, 11, d * 14);
     feature(59 * d, 112, 66, 18, 23, 20, skin, 10, -d * 9);
-    if (d === 1 || !listen) {
-      feature(36 * d, 138, 89, 11, 9, 8, 0xc4c1a0);
+    if ((d === 1 || !listen) && !(scuttler && d === 1)) {
+      feature(36 * d, 138, 89, 10, 8, 8, 0xb0af8c);
       feature(36 * d, 138, 96, 3, 5, 2, 0x5a4329);
     }
     feature(12 * d, 111, 101, 8, 10, 9, ink, 8);
     feature(45 * d, 72, 78, 10, 34, 11, blood, 9, 9 * d);
+  }
+  // Asymmetric exposed cheek and temple. Keep a dark socket around the eye.
+  const torn = porter || scuttler || veil ? 1 : -1;
+  for (let i = 0; i < 4; i++) {
+    const x = (56 + i * 6) * torn,
+      z = 78 - i * 6;
+    curve(
+      'Head',
+      [face(x, 119 - i * 3, z), face(x + 7 * torn, 92, z - 6), face(x - 8 * torn, 64 - i * 5, z + 3)],
+      0.008 - i * 0.0008,
+      i === 1 ? ink : blood,
+      5,
+    );
   }
   feature(0, 128, 95, 13, 29, 17, whistle ? blood : skin, 12);
   feature(0, whistle ? 53 : 66, 86, whistle ? 41 : 48, whistle ? 47 : 32, 18, ink, 16);
@@ -486,10 +610,59 @@ for (const [key, name] of Object.entries(CAST)) {
       );
     }
     feature(0, 222, -24, 96, 51, 96, 0x251f1b, 14);
+    if (porter) {
+      for (let i = -3; i <= 3; i++)
+        feature(i * 14, 39 + Math.abs(i) * 4, 82 - i * i, 12, 21 + rng() * 22, 17, 0x322720, 7, i * 2, 'Jaw');
+    }
   }
   if (veil) {
     feature(0, 78, 103, 77, 55, 28, 0x312e2e, 16);
     for (const s of [-1, 1]) feature(63 * s, 68, 117, 31, 32, 23, iron);
+  }
+  if (hush) {
+    // Blood-soaked layers pulled across the eye sockets, a short loose tail.
+    for (let i = 0; i < 4; i++) {
+      shell(
+        'Head',
+        [-1, 1].map((d) => [
+          ...face(0, 118 + i * 22, 1),
+          (0.108 + i * 0.002) * k,
+          (0.111 + i * 0.002) * k,
+          0.87 + d * 0.13,
+        ]),
+        i === 1 ? 0x754132 : 0x898062,
+        23,
+        0.036,
+        (p, j, u, v) => {
+          p.y += j * 0.028 + u * (i % 2 ? 0.027 : -0.016);
+          return v > 0.84 && u > 0.15 ? 0.43 : 1;
+        },
+      );
+    }
+    curve('Head', [face(-110, 150, 22), face(-136, 92, 3), face(-129, 34, -4), face(-152, -28, 8)], 0.014, 0x998662);
+  }
+  if (scuttler) {
+    feature(0, 221, -8, 103, 64, 108, 0x20191b, 16);
+    // Swept-back mane and clumps stuck to one side of the face.
+    for (let i = 0; i < 17; i++) {
+      const a = i * 0.29 + 0.33,
+        x = 91 * Math.sin(a),
+        z = 88 * Math.cos(a);
+      curve(
+        'Head',
+        [
+          face(x * 0.68, 258, z * 0.7),
+          face(x, 198, z),
+          face(x * 1.18, 117, z - 9),
+          face(x * 1.34, 18 + rng() * 76, z - 48),
+          face(x * 1.36, -25 + rng() * 79, z - 100),
+        ],
+        0.009 + rng() * 0.009,
+        i % 3 ? 0x20191b : 0x392520,
+        5,
+      );
+    }
+    for (const d of [-1, 1]) feature(d * 57, 85, 79, 14, 53, 18, 0x69201c, 9, d * 23);
   }
   if (boss) {
     feature(0, 212, -6, 115, 76, 111, 0x9b5923, 18);
@@ -526,6 +699,7 @@ for (const [key, name] of Object.entries(CAST)) {
   root.updateMatrixWorld(true);
   actor.bind(rig);
   actor.userData.rings = rings;
+  actor.userData.fabric = fabric;
   const data = await new GLTFExporter().parseAsync(root, { binary: true });
   writeFileSync('assets/art/' + key + '.glb', Buffer.from(data));
   console.log(name, idx.length / 3, 'triangles');

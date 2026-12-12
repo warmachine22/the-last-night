@@ -6,7 +6,8 @@ import { ENEMIES, FLARE_MAX_ACTIVE, GUNS, isSupply, LOOT, signalFlarePower, STEP
 import { ARENA_DOOR_HEIGHT, ARENA_DOOR_WIDTH, ARENA_HEIGHT } from './arena.js';
 import { reloadMount } from './held-tools.js';
 import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-motion.js';
-import { beamTexture } from './night-lighting.js';
+import { CAST, ceilingPower, OUTFITS } from './night.js';
+import { beamAir, beamTexture } from './night-lighting.js';
 
 const textures = new THREE.TextureLoader();
 const models = new GLTFLoader();
@@ -39,11 +40,12 @@ const surfaces = {
 };
 const duct = new THREE.CylinderGeometry(1,1,1,10);
 const lightMats = Array.from({length:6}, () => new THREE.MeshBasicMaterial({toneMapped:false}));
+const beaconMats = lightMats.map(m => m.clone());
 const glowMats = lightMats.map(m => new THREE.SpriteMaterial({
   map:radialTexture(), transparent:true, opacity:.24, blending:THREE.AdditiveBlending, depthWrite:false,
 }));
 
-const enemyModels = Object.keys(ENEMIES).flatMap(kind => [kind, kind + '-alt']);
+const enemyModels = Object.keys(CAST);
 const modelNames = [...Object.keys(GUNS), 'flashlight', 'glove', ...enemyModels];
 
 function makeLamp(map = beamTexture()) {
@@ -80,15 +82,40 @@ function distantGeometry(mesh) {
   return geo;
 }
 
+// Share every GPU buffer except vertex colours. Both detail levels use
+// the same dyed fabric, including after this actor returns to the pool.
+function wardrobe(mesh) {
+  const near = mesh.geometry, far = distantGeometry(mesh);
+  const source = near.attributes.color;
+  const original = new THREE.Uint16BufferAttribute(new Uint16Array(source.count*3),3,true);
+  for (let i=0; i<source.count; i++) original.setXYZ(i,source.getX(i),source.getY(i),source.getZ(i));
+  return OUTFITS.map(palette => {
+    const color=original.clone();
+    for (const [first,count,zone,base] of mesh.userData.fabric) {
+      const dye=new THREE.Color(palette[zone]).multiplyScalar(1 / new THREE.Color(base).r);
+      for (let i=first; i<first+count; i++) {
+        const tone=source.getX(i);
+        color.setXYZ(i, dye.r*tone, dye.g*tone, dye.b*tone);
+      }
+    }
+    return [near,far].map(sourceGeo => {
+      const geo=new THREE.BufferGeometry();
+      geo.setIndex(sourceGeo.index);
+      for (const [name,attr] of Object.entries(sourceGeo.attributes)) geo.setAttribute(name, name==='color'?color:attr);
+      return geo;
+    });
+  });
+}
+
 export async function loadArt() {
   const source = await Promise.all(modelNames.map(name =>
     models.loadAsync(new URL('./assets/art/' + name + '.glb', import.meta.url).href)));
   const art = Object.fromEntries(modelNames.map((name, i) => [name, source[i]]));
   for (const model of enemyModels) art[model].scene.traverse(m => {
     if (!m.isMesh) return;
-    art[model].near = m.geometry;
-    art[model].far = distantGeometry(m);
+    art[model].wardrobe = wardrobe(m);
     delete m.userData.rings;
+    delete m.userData.fabric;
     Object.assign(m.material, skin);
     m.material.normalScale.set(.55,.55);
     m.material.roughness=.63;
@@ -350,8 +377,8 @@ function lootIcon(kind) {
 
 export function createPresentation(scene, art, layouts) {
   scene.background = new THREE.Color(0x000000);
-  scene.fog = new THREE.FogExp2(0x000000, 0.055);
-  const ambient = new THREE.HemisphereLight(0x7395a0, 0x3e3834, .34);
+  scene.fog = new THREE.Fog(0x030608, 2.5, 12.2);
+  const ambient = new THREE.HemisphereLight(0x7395a0, 0x3e3834, .038);
   scene.add(ambient);
 
 
@@ -366,6 +393,8 @@ export function createPresentation(scene, art, layouts) {
   });
   const flashPattern = beamTexture(true);
   const lamp = makeLamp();
+  const air = beamAir(radialTexture());
+  scene.add(air.slices,air.dust);
 
   // Single unshadowed muzzle flash SpotLight + bounce PointLight, service lighting & 3 persistent flare PointLights
   // Keeping light count constant avoids shader recompiles when firing guns or flares.
@@ -374,7 +403,7 @@ export function createPresentation(scene, art, layouts) {
   muzzle.castShadow = false;
 
   const muzzleBounce = new THREE.PointLight(0xffb470, 0, 11, 1.75);
-  const pools = Array.from({length:3},()=>new THREE.PointLight(0x81e0ee,0,10,1.65));
+  const pools = Array.from({length:2},()=>new THREE.PointLight(0x81e0ee,0,7.7,1.65));
   const fill = new THREE.PointLight(0xb6d8f5,0,3.7,1.5);
   const gatePulse = new Float32Array(6);
   const shadowMat = new THREE.MeshBasicMaterial({map:radialTexture(),color:0x000000,transparent:true,opacity:.82,depthWrite:false});
@@ -393,33 +422,39 @@ export function createPresentation(scene, art, layouts) {
       haze.setHex(room.fog);
       tint.setHex(room.tint);
     }
-    const mix=1-Math.exp(-dt*2.6);
+    const mix=run.time<STEP ? 1 : 1-Math.exp(-dt*2.6);
+    air.update(beam,run.time);
+    const opening = run.arenaShift.version===0;
+
     scene.fog.color.lerp(haze,mix);
     scene.background.copy(scene.fog.color);
-    scene.fog.density+=(room.density-scene.fog.density)*mix;
-    const bright=room.name==='Blackout' ? .15 :.36;
-    ambient.intensity+=(bright*(settings.visibility?2.35:1)-ambient.intensity)*mix;
+    // Keep the first few metres crisp. Let distant shapes disappear into
+    // the dark between lamps without washing the room in a bright haze.
+    scene.fog.far+=(room.sight*(settings.visibility?1.65:1)-scene.fog.far)*mix;
+    const bright=opening ? .038 : room.name==='Blackout' ? .045 :.11;
+    ambient.intensity+=(bright*(settings.visibility?4:1)-ambient.intensity)*mix;
     ambient.color.lerp(tint,mix*.42);
-    // Bank of service lamps above the active aisles. No change in shader light count.
-    for (let i=0;i<6;i++){
-      const rank=((i-circuit+6)*5)%6;
+    // Door warnings are independent of the overhead circuit. Only the
+    // fixtures assigned to this room can cast light, even during an alarm.
+    for (let i=0;i<6;i++) {
       gatePulse[i]=Math.max(0,gatePulse[i]-dt);
-      const gate = gatePulse[i]>0;
-      const lit = rank<room.lights;
-      const mat=lightMats[i];
-      mat.color.lerp(gate||warn?red:lit?tint:idleTint,Math.min(1, mix*1.7));
-      glowMats[i].color.copy(mat.color);
-      glowMats[i].opacity=gate ? .58 :lit ? .3 :.12;
+      beaconMats[i].color.lerp(gatePulse[i]>0 || warn ? red : idleTint, Math.min(1,mix*1.7));
+      const rank=(circuit-i+6)%6;
+      const power=ceilingPower(run.arenaShift,run.time,rank,settings.reducedFlashes);
+      lightMats[i].color.copy(tint).multiplyScalar(power*.72);
+      glowMats[i].color.copy(tint);
+      glowMats[i].opacity=power*.27;
+      if (rank<pools.length) {
+        const light=pools[rank];
+        light.position.copy(lamps[i]);
+        light.color.copy(tint);
+        light.intensity=power*(settings.visibility ? 19 : 12);
+      }
     }
-    for (let i=0;i<pools.length;i++){
-      const l=pools[i], j=(circuit+i*5)%6;
-      l.position.copy(lamps[j]);
-      l.color.lerp(warn?red:tint,mix);
-      const level = i<room.lights ? 36 : 0;
-      const drift = settings.reducedFlashes?1:.91+.09*Math.sin(run.time*3.2+j*8);
-      l.intensity+=(level*drift-l.intensity)*mix;
-    }
-    fill.intensity=beam?.mode ? .68 : 0;
+    // Tight pool on the floor for orientation. Never let the bounce reveal
+    // a figure beyond the lens cutoff, including in standing VR.
+    fill.distance = beam ? Math.min(beam.range, 2.15) : 0;
+    fill.intensity=beam ? (settings.visibility ? 1.3 : .98) : 0;
     if(beam) fill.position.copy(beam.origin);
   }
   const flareLights = Array.from({ length: FLARE_MAX_ACTIVE }, () => new THREE.PointLight(0xff5a22, 0, 14, 1.35));
@@ -482,7 +517,7 @@ export function createPresentation(scene, art, layouts) {
       if (!node.isMesh) return;
       if (!firstPersonMats.has(node.material)) {
         const lit = node.material.clone();
-        lit.emissive.copy(lit.color).multiplyScalar(0.06);
+        lit.emissive.copy(lit.color).multiplyScalar(0.095);
         firstPersonMats.set(node.material, lit);
       }
       node.material = firstPersonMats.get(node.material);
@@ -610,7 +645,7 @@ export function createPresentation(scene, art, layouts) {
         const u=Math.sign(j-1.5)*(1.98+Math.floor(Math.abs(j-1.5))*(arena.sideLen*.42-1.98));
         place(girders,i*4+j,p.x+u*f.tx,p.y,p.z+u*f.tz,.18,4,.27,angleY);
       }
-      const pos=at(arena.apothem*.67,3.39);
+      const pos=at(arena.apothem*.53,3.39);
       lamps.push(pos);
       // Paired sagging electrical lines cross the aisles just below the ceiling.
       for (let wire=0; wire<2; wire++) {
@@ -629,7 +664,7 @@ export function createPresentation(scene, art, layouts) {
       bar.position.copy(pos); bar.rotation.y=angleY; bar.scale.set(1.9,.085,.134);
       const halo = new THREE.Sprite(glowMats[i]);
       halo.position.copy(pos);halo.scale.set(4,1.6,1);
-      const beacon=bar.clone();beacon.position.copy(at(arena.apothem-.29,2.73));beacon.scale.x=1.45;
+      const beacon=bar.clone();beacon.material=beaconMats[i];beacon.position.copy(at(arena.apothem-.29,2.73));beacon.scale.x=1.45;
       group.add(bar,halo,beacon);
     }
     const dustGeo=new THREE.BufferGeometry();
@@ -794,8 +829,9 @@ export function createPresentation(scene, art, layouts) {
       v.root.rotation.y = -interpolateEnemyTransform(e, alpha, v.root.position);
 
       const cutoff = 5 + 2 * quality;
-      if (d > cutoff + 1) v.mesh.geometry = art[v.model].far;
-      else if (d < cutoff || !v.poseSignature) v.mesh.geometry = art[v.model].near;
+      const [near,far] = art[v.model].wardrobe[e.outfit ?? 0];
+      if (d > cutoff + 1) v.mesh.geometry = far;
+      else if (d < cutoff || !v.poseSignature) v.mesh.geometry = near;
       v.shadow.visible = !dead && d < 14;
       const caster = quality > 1 && !dead && d < 7 && !casterSet && lamp.intensity > 0 &&
         (e.x - lamp.position.x) * (lamp.target.position.x - lamp.position.x) +
@@ -906,7 +942,7 @@ export function createPresentation(scene, art, layouts) {
         view.icon.position.y = 0.56;
         view.icon.scale.set(0.36, 0.36, 1);
       } else {
-        const scale = isSupply(item.kind) ? 0.30 : 0.44;
+        const scale = item.kind==='light' ? .56 : isSupply(item.kind) ? 0.30 : 0.44;
         view.icon.scale.set(scale, scale, 1);
         view.icon.position.y = 0.36;
       }
@@ -1056,7 +1092,7 @@ export function createPresentation(scene, art, layouts) {
     light.target.position.set(ox + rx, oy + ry, oz + rz);
     light.angle = beam.angle;
     light.distance = beam.range;
-    light.intensity = (focus ? 84 : 48) * power * scale;
+    light.intensity = (focus ? 73 : 40) * power * scale;
     const moved = !lastLamp.active || lastLamp.mode !== beam.mode || shadowDirty
       || Math.abs(ox - lastLamp.ox) + Math.abs(oy - lastLamp.oy) + Math.abs(oz - lastLamp.oz) > 0.015
       || Math.abs(rx - lastLamp.rx) + Math.abs(ry - lastLamp.ry) + Math.abs(rz - lastLamp.rz) > 0.008;
@@ -1244,7 +1280,7 @@ export function createPresentation(scene, art, layouts) {
   }
 
   for (const name of enemyModels) {
-    releaseEnemy(borrowEnemy(name.replace('-alt', ''), name));
+    releaseEnemy(borrowEnemy(name.split('-')[0], name));
   }
 
   return {

@@ -83,7 +83,7 @@ export function createXR(renderer, scene, rig) {
     const wait = Math.ceil(run.wave.intermission || run.arenaShift.nextAt - run.time);
     const counter = (nextWave ? 'NEXT ' : 'SHIFT ') + wait + 's';
     const rounds = p.reload ? 'RELOADING' : p.ammo + ' / ' + p.equippedReserve;
-    const key = [time, run.wave.number, counter, rounds, p.armor].join('|');
+    const key = [time, run.wave.number, counter, rounds, p.armor, p.upgrades.light].join('|');
     if (lastReading === key) return;
     lastReading = key;
     dial.fillStyle = '#0a0d0f';
@@ -101,6 +101,11 @@ export function createXR(renderer, scene, rig) {
     dial.fillText(rounds, 18, 115, 159);
     dial.fillStyle = p.armor ? '#96e3ff' : '#483d3a';
     dial.fillRect(352, 28, 13, 32);
+    // Three blue segments below the countdown show collected optics.
+    for (let i=0; i<3; i++) {
+      dial.fillStyle = i<p.upgrades.light ? '#a8d5ff' : '#2c373e';
+      dial.fillRect(195+i*57,128,51,7);
+    }
     dialTexture.needsUpdate = true;
   }
 

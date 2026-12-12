@@ -298,9 +298,8 @@ export function createAudio() {
           play('gate',{loc:{x:f.cx,y:1.9,z:f.cz},gain:.85,speed:.76+id*.055});
         }
       } else if(e.type==='footfall') {
-        const alt=e.appearance.endsWith('-alt');
-        play(alt && e.kind!=='brute'?'drag':'tread',{loc:e,gain:e.kind==='brute' ? .76 :.42,
-          speed:(e.kind==='brute' ? .64 :e.kind==='shrieker'?1.35:.95)*(alt ? .86 :1)});
+        play(e.drag?'drag':'tread',{loc:e,gain:e.kind==='brute' ? .76 :.42,
+          speed:(e.kind==='brute' ? .64 :e.kind==='shrieker'?1.35:.95)*(.65+.35*e.pace)});
       } else if(e.type==='shiftWarning') {
         play('warning',{gain:.76});
       } else if(e.type==='supply') {

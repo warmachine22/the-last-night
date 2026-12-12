@@ -15,7 +15,9 @@ export function renderHelpGuide(target) {
       'The infected',
       list([
         [CAST.shambler + ' / ' + CAST['shambler-alt'], 'Shamblers wait around blind turns before lunging.'],
+        [CAST['shambler-hush'], 'Look for the blindfold. Hush freezes once in your beam, then lunges.'],
         [CAST.shrieker + ' / ' + CAST['shrieker-alt'], 'Shriekers cry out just before a sprint.'],
+        [CAST['shrieker-scuttler'], 'Scuttler weaves low and straightens its path when it sprints.'],
         [CAST.brute + ' / ' + CAST['brute-alt'], 'Brutes are slower, tougher and have a long reach.'],
       ]),
     ),
@@ -26,7 +28,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Stay oriented',
-      '<p>Your flashlight never runs out. Switch beams to see farther. Cycle to the flare gun for temporary pools of light. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>You start with only a few feet of light. Listen for footsteps and the supply chime. Walk over blue flashlight icons to extend your beam up to three times. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
     ),
   ].join('');
 }

@@ -1,6 +1,7 @@
 import { angleDelta, clamp } from './world.js';
 import { ENEMY_RIGS } from './enemy-rigs.js';
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { GAITS, keyframe, SPRINTS, WALKS } from './gaits.js';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 
 export const HIT_SEGMENTS = [
   [0, 1, 'head', 'head'], [2, 3, 'body', 'body'],
@@ -11,7 +12,6 @@ export const HIT_SEGMENTS = [
 const tau = Math.PI * 2;
 const unitScale = new Vector3(1, 1, 1);
 const cache = new WeakMap(), decoded = new WeakMap();
-export const strideLength = kind => ENEMY_RIGS[kind].stride;
 export const attackContact = kind => ENEMY_RIGS[kind].contact;
 export const hitRadii = kind => ENEMY_RIGS[kind].radii;
 export const BURST_LOAD = .30;
@@ -52,7 +52,10 @@ export function enemyMotion(enemy, windup) {
       ['Fall' + (enemy.hitFrom || 'Front'), clamp(enemy.fallAge / (kind === 'brute' ? 1.46 : 1.21), 0, 1),
         enemy.fallFrom ? weight : 1]];
   }
-  const idle = [enemy.hiding ? 'Cover' : 'Idle', (t * .49 + (enemy.id ?? 0)*.37) % 1, 1];
+  // Low actors settle into the current step. Blending to the upright idle
+  // at every turn or flashlight pause would pull their heads up abruptly.
+  const low = enemy.walk === 'Scramble' || enemy.walk === 'Creep';
+  const idle = low ? [enemy.walk,cycle,1] : [enemy.hiding ? 'Cover' : 'Idle', (t * .49 + (enemy.id ?? 0)*.37) % 1, 1];
   if (enemy.attackAge !== undefined) {
     const phase = enemy.attackAge * attackContact(kind) / (enemy.attackWindup ?? windup);
     const weight = ease(Math.min(phase * 13, (1 - phase) * 6));
@@ -63,22 +66,32 @@ export function enemyMotion(enemy, windup) {
       [enemy.attackClip || 'Attack', clamp(phase, 0, 1), weight]];
   }
   const speed = enemy.stride ?? 0;
-  const walk = ease(speed / .45);
-  let base = [[idle[0], idle[1], 1 - walk], ['Walk', cycle, walk]];
+  const walk = low ? 1 : ease(speed / .45);
+  let base = [[idle[0], idle[1], 1 - walk], [enemy.walk || 'Walk', cycle, walk]];
   const phase = burstPhase(enemy, t);
+  const sprint = SPRINTS[enemy.appearance] || 'Sprint';
   if (phase === 'BurstLoad') {
     const progress = 1 - (enemy.burstStart - t) / BURST_LOAD;
-    const weight = ease(progress / .42);
+    const weight = ease(progress / .66);
     base = [...base.map(([name, at, blend]) => [name, at, blend * (1 - weight)]), [phase, progress, weight]];
   } else if (phase === 'Sprint') {
     const weight = ease((t - enemy.burstStart) / .15);
-    base = [['BurstLoad', 1, 1 - weight], [phase, cycle, weight]];
+    base = [['BurstLoad', 1, 1 - weight], [sprint, cycle, weight]];
   } else if (phase === 'Brake') {
     const progress = 1 - (enemy.brakeUntil - t) / BURST_BRAKE;
     const weight = ease(progress / .42);
     const release = ease((progress - .50) / .5);
-    base = [['Sprint', cycle, 1 - weight], [phase, progress, weight * (1 - release)],
+    base = [[sprint, cycle, 1 - weight], [phase, progress, weight * (1 - release)],
       ...base.map(([name, at, blend]) => [name, at, blend * weight * release])];
+  }
+  if (low && phase) {
+    // Retain the crouch through the sprint warning and braking poses.
+    const clip = base.find(([name]) => name === 'BurstLoad' || name === 'Brake');
+    if (clip) {
+      const hold = clip[2]*.67;
+      clip[2] -= hold;
+      base.push([enemy.walk,cycle,hold]);
+    }
   }
   const additions = [];
   if (!phase && enemy.stumble > 0) {
@@ -92,6 +105,7 @@ export function enemyMotion(enemy, windup) {
   }
   if (enemy.hitAge < .29)
     additions.push(['Hit' + (enemy.hitFrom || 'Front'), enemy.hitAge / .29, .83 * Math.sin(Math.PI * enemy.hitAge / .29)**.55]);
+  if (low) for (const clip of additions) clip[2] *= clip[0].startsWith('Turn') ? .18 : .42;
   const scale = additions.reduce((total, clip) => total * (1 - clip[2]), 1);
   const totalWeight = additions.reduce((total, clip) => total + clip[2], 0);
   for (const clip of additions) clip[2] *= (1 - scale) / (totalWeight || 1);
@@ -110,7 +124,7 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
   const rig = ENEMY_RIGS[enemy.kind];
   const motion = enemyMotion(enemy, windup).filter(clip => clip[2] > 0);
   const feet = correct ? enemy.footing : null;
-  const signature = (enemy.appearance || '') + motion.map(clip => clip.join('/')).join(':') + (feet ? '/' + feet.flat().join(',') : '');
+  const signature = (enemy.appearance ? enemy.appearance + '/' + enemy.poseTime + '/' : '') + motion.map(clip => clip.join('/')).join(':') + (feet ? '/' + feet.flat().join(',') : '');
   let solved = cache.get(enemy);
   if (solved?.signature === signature) return solved;
   const size = rig.bones.length;
@@ -120,6 +134,9 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
     })) };
     cache.set(enemy, solved);
   }
+  const t=enemy.poseTime || 0, g=enemy.gait, id=enemy.id ?? 0;
+  const breath = Math.sin(t*(2.55 + .18*(id%7)) + id);
+  const twitch = Math.pow(Math.max(0,Math.sin(t*(2.1 + .17*(id%9)) + id)),12);
   const firstRotation = new Quaternion(), q0 = new Quaternion(), q1 = new Quaternion();
   const blend = motion.map(([name, phase, weight]) => {
     const clip = rig.clips[name], frame = clamp(phase,0,1) * clip.frames;
@@ -145,21 +162,14 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
     joint.rotation.set(rx,ry,rz,rw).normalize();
     // Secondary motion is part of the solved pose so collision follows the visible head.
     if (enemy.appearance && enemy.fallAge === undefined) {
-      const t=enemy.poseTime || 0, g=enemy.gait, alt=enemy.appearance.endsWith('-alt');
-      const breath = Math.sin(t*3.3 + enemy.id);
-      const twitch = Math.pow(Math.max(0,Math.sin(t*2.9 + enemy.id)),12);
       const weight = enemy.attackAge === undefined ? 1 : .16;
       const rotate = (x,y,z) => joint.rotation.multiply(q0.set(x*weight,y*weight,z*weight,1).normalize());
       switch (rig.bones[i]) {
         case 'Head':
-          if (enemy.kind==='shambler') rotate(alt ? .15 :.04, .09*Math.sin(t*1.7), alt?-.08:.29-.21*twitch);
-          if (enemy.kind==='shrieker') rotate(alt ? .16 :-.07, .16*twitch, .09*Math.sin(g*2));
-          if (enemy.kind==='brute') rotate(.04*breath,alt ? .14 :0, alt ? .11 :-.05);
+          rotate(.035*breath-.095*twitch, .074*Math.sin(t*1.71+id), .13*twitch + .045*Math.sin(g));
           break;
         case 'Jaw': rotate(.06*breath+(enemy.kind==='shrieker' ? .11 :0),0,0); break;
-        case 'Spine': rotate(.023*breath, .034*Math.sin(g), alt?-.055:.025); break;
-        case 'ForeL': rotate(alt ? .04 :-.22-.09*twitch,0,.025); break;
-        case 'ForeR': rotate(alt?-.26+.12*Math.sin(g):-.06,0,0); break;
+        case 'Spine': rotate(.021*breath, .026*Math.sin(g), .019*breath); break;
       }
     }
     joint.matrix.compose(joint.position,joint.rotation,unitScale);
@@ -173,7 +183,7 @@ export function solvedEnemyPose(enemy, windup, correct = true) {
   return solved;
 }
 
-function fitLeg({rig,joints}, side, offset) {
+function fitLeg({rig,joints}, side, offset, plant = null) {
   const [hip,knee,ankle] = ['Thigh','Shin','Foot'].map(part => rig.bones.indexOf(part+side));
   const top=joints[hip], lower=joints[knee], foot=joints[ankle];
   const start=new Vector3().setFromMatrixPosition(top.matrix);
@@ -181,12 +191,15 @@ function fitLeg({rig,joints}, side, offset) {
   const end=new Vector3().setFromMatrixPosition(foot.matrix);
   const oldUpper=middle.clone().sub(start), oldLower=end.clone().sub(middle);
   const footRotation=new Quaternion().setFromRotationMatrix(foot.matrix);
-  const target=end.clone().add(new Vector3(...offset).clampLength(0,.15));
+  const target=plant ?? end.clone().add(new Vector3(...offset).clampLength(0,.15));
   const line=target.sub(start), upperLength=oldUpper.length(), lowerLength=oldLower.length();
   if (line.lengthSq()<.001) return;
   const distance=clamp(line.length(),Math.abs(upperLength-lowerLength)+.002,upperLength+lowerLength-.003);
   line.normalize();
-  const legPlane=oldUpper.clone().addScaledVector(line,-oldUpper.dot(line)).normalize();
+  // Authored steps bend towards a forward knee pole. Live corrections keep
+  // the clip's knee direction even when the foot slides past the hip.
+  const legPlane=plant ? new Vector3(side==='L' ? -.14 : .14,0,1) : oldUpper.clone();
+  legPlane.addScaledVector(line,-legPlane.dot(line)).normalize();
   if (legPlane.lengthSq()<.5) return;
   const along=(distance*distance+upperLength*upperLength-lowerLength*lowerLength)/(2*distance);
   const bent=legPlane.multiplyScalar(Math.sqrt(Math.max(0,upperLength*upperLength-along*along))).addScaledVector(line,along);
@@ -212,12 +225,12 @@ export function updateEnemyFooting(world, enemy, windup, gap) {
     return;
   }
   const turn=Math.cos(enemy.yaw), cross=Math.sin(enemy.yaw);
-  const phase=(enemy.gait/tau)%1;
+  const phase=(enemy.gait/tau)%1, walk=GAITS[enemy.walk];
   const {rig,joints}=solvedEnemyPose(enemy,windup,false);
   enemy.plantLocks ||= [null,null];
   enemy.footing = ['L','R'].map((side,i) => {
-    const fraction=(phase+(i?(enemy.kind==='shambler' ? .43 :.5):0))%1;
-    const stance=i&&enemy.kind==='shambler' ? .70 :.60;
+    const fraction=(phase+(i ? walk?.offset ?? .5 : 0))%1;
+    const stance=walk?.stance[i] ?? .6;
     if (fraction>=stance) { enemy.plantLocks[i]=null; return null; }
     const ankle=new Vector3().setFromMatrixPosition(joints[rig.bones.indexOf('Foot'+side)].matrix);
     const x=enemy.x-turn*ankle.x+cross*ankle.z, z=enemy.z-cross*ankle.x-turn*ankle.z;
@@ -238,4 +251,70 @@ export function animatedAnchors(enemy, windup, count = 16) {
     const at = position.set(x,y,z).applyMatrix4(solved.joints[joint].matrix);
     return { x:enemy.x-c*at.x+s*at.z, y:enemy.y+at.y, z:enemy.z-s*at.x-c*at.z };
   });
+}
+
+// Compile each authored cycle once into the existing compact clip format.
+// The pose blender, attack transitions, hit volumes and renderer all sample
+// the same data. No extra skeleton, draw or per-frame IK pass is needed.
+function compileWalk(kind, name) {
+  const pose = solvedEnemyPose({kind, gait:0, stride:1}, 1, false);
+  const {rig, joints} = pose, walk = GAITS[name];
+  const frames = 32, clip = {frames};
+  const data = new Int16Array((frames+1)*joints.length*7);
+  const scale = joints[rig.bones.indexOf('ShinL')].position.y / .42;
+  const width = Math.abs(joints[rig.bones.indexOf('ThighL')].position.x);
+  const q = new Quaternion(), angles = new Euler();
+  // Author in model coordinates, store rotations local to each parent.
+  function orient(bone, pitch, yaw = 0, roll = 0) {
+    const i = rig.bones.indexOf(bone), joint = joints[i], parent = joints[rig.parents[i]];
+    q.setFromEuler(angles.set(pitch,yaw,roll,'ZYX'));
+    if (parent) joint.rotation.setFromRotationMatrix(parent.matrix).invert().multiply(q);
+    else joint.rotation.copy(q);
+    joint.matrix.compose(joint.position,q,unitScale);
+    if (parent) joint.matrix.setPosition(joint.position.clone().applyMatrix4(parent.matrix));
+  }
+  for (let frame=0; frame<frames; frame++) {
+    const cycle=frame/frames, angle=cycle*tau;
+    const {height,shift,lean,roll,twist,headTilt,left,right}=keyframe(name,angle);
+    joints[0].position.set(shift*scale,height*scale,0);
+    orient('Hips', .04, -.52*twist, -.11*Math.cos(angle));
+    orient('Spine',lean,twist,roll);
+    orient('Neck',.62*lean,.48*twist,.74*roll);
+    orient('Head',.23*lean+.055*Math.sin(2*angle-.6),-.25*twist,headTilt+.32*roll);
+    for (const i of [0,1]) {
+      const side=i?'R':'L', sign=i?1:-1;
+      const [reach,bend,spread,curl=0] = i?right:left;
+      orient('Arm'+side, Math.PI-reach, sign*.15, sign*spread);
+      orient('Fore'+side, Math.PI-reach-bend, -sign*curl, sign*.04);
+      orient('Hand'+side, Math.PI-reach-bend+.35+.15*Math.sin(angle+.5), -sign*curl, sign*.12);
+      const phase=(cycle+(i?walk.offset:0))%1, stance=walk.stance[i];
+      const swing=Math.max(0,(phase-stance)/(1-stance));
+      const lift=Math.sin(Math.PI*swing)**2;
+      // Constant rearward travel relative to the hip during stance exactly
+      // cancels forward motion. Ease back through the air during recovery.
+      const z=walk.stride*(stance*.5-phase+ease(swing));
+      const x=sign*(width+.018+(.025+Math.abs(shift)*.42)*lift);
+      const y=.105*scale+walk.lift[i]*lift;
+      orient('Thigh'+side, Math.PI);
+      orient('Shin'+side, Math.PI);
+      orient('Foot'+side, 1.70+.32*lift*Math.cos(Math.PI*swing), sign*.09);
+      fitLeg(pose,side,null,new Vector3(x,y,z));
+    }
+    let index=frame*joints.length*7;
+    for (const {position,rotation} of joints) {
+      for (const v of position) data[index++]=Math.round(v*1e4);
+      for (const v of rotation) data[index++]=Math.round(v*32767);
+    }
+  }
+  const size=joints.length*7;
+  data.copyWithin(frames*size,0,size);
+  decoded.set(clip,data);
+  rig.clips[name]=clip;
+}
+
+for (const [model, names] of Object.entries(WALKS)) {
+  const kind=model.split('-')[0];
+  for (const name of [...names, SPRINTS[model]]) {
+    if (name && !ENEMY_RIGS[kind].clips[name]) compileWalk(kind,name);
+  }
 }

@@ -14,7 +14,7 @@ function advance(run, seconds, input = {}) {
   return events;
 }
 
-test('infinite brighter narrow-cone flashlight works, dry-fire sparks, spray can is removed, and zombies are 30% faster', () => {
+test('short-range flashlight keeps its charge, dry-fire sparks, spray can is removed, and zombies are 30% faster', () => {
   assert.equal('battery' in UPGRADES, false);
   assert.equal('lens' in UPGRADES, false);
   assert.equal('spraycan' in GUNS, false);
@@ -30,7 +30,7 @@ test('infinite brighter narrow-cone flashlight works, dry-fire sparks, spray can
   assert.equal(flRun.player.battery, 1, 'flashlight must never run out of charge');
   assert.equal(flRun.player.flashlight, true);
   const wideBeam = resolvePlayerBeam(flRun, lamp, { x: flRun.player.x, y: flRun.player.y + 1.63, z: flRun.player.z });
-  assert.ok(wideBeam.range === 15 && wideBeam.angle === 0.49 && wideBeam.powerScale === 1);
+  assert.ok(wideBeam.range === 1.65 && wideBeam.angle === 0.49 && wideBeam.powerScale === .22);
 
   flRun.player.ammo = 0;
   flRun.player.reserve = 0;
@@ -90,7 +90,7 @@ test('four nearest voices', () => {
   assert.ok(voicedIds.size <= 4, `at most 4 closest zombies may vocalize, got ${voicedIds.size}`);
 });
 
-test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected paths, reliable doorway pathfinding, and infinite bright narrow beam', () => {
+test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected paths, reliable doorway pathfinding, and short starting beam', () => {
   for (const [sizeKey, spec] of Object.entries(ARENA_SIZES)) {
     const arenaRun = createRun('arena-' + sizeKey, { mode: 'arena', arenaSize: sizeKey, populate: true });
     const arena = arenaRun.world.arena;
@@ -116,10 +116,10 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
       assert.equal(arena.allZonesConnected(blockedSet, pTile, reqTiles), true, `${sizeKey} shift ${s} partitioned arena!`);
     }
 
-    // Restored original infinite beam baseline, upgradeable via Flashlight optics pickups
+    // All room sizes start with the same short-range lens.
     const lampAim = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
     const arenaBeam = resolvePlayerBeam(arenaRun, lampAim, { x: 0, y: 1.63, z: 0 });
-    assert.ok(arenaBeam.range === 15 && arenaBeam.angle === 0.49 && arenaBeam.powerScale === 1);
+    assert.ok(arenaBeam.range === 1.65 && arenaBeam.angle === 0.49 && arenaBeam.powerScale === .22);
     assert.equal('light' in UPGRADES, true);
     assert.ok(arenaRun.player.reserve >= 50, 'arena should start with generous reserve ammo');
   }
@@ -212,11 +212,11 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
   assert.ok(run.loot.some(l => l.kind === 'shotgun'));
 });
 
-test('original flashlight cone, headshot kill event, non-attracting 3-flare cap & separate flare ammo', () => {
+test('starter flashlight cones, headshot kill event, non-attracting 3-flare cap & separate flare ammo', () => {
   const run = createRun('flare-and-headshot', { populate: false });
   assert.equal(run.player.beam, 'wide');
-  assert.deepEqual(beamSettings('wide'), { range: 15, angle: 0.49, powerScale: 1 });
-  assert.deepEqual(beamSettings('focus'), { range: 22, angle: 0.25, powerScale: 1 });
+  assert.deepEqual(beamSettings('wide'), { range: 1.65, angle: 0.49, powerScale: .22 });
+  assert.deepEqual(beamSettings('focus'), { range: 2, angle: 0.25, powerScale: .22 });
   assert.equal(FLARE_MAX_ACTIVE, 3);
 
   // Switch to flaregun with flashlight off: fire 4 flares -> capped at 3 burning, zero zombie noise/alert
@@ -261,8 +261,8 @@ test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid t
   const run = createRun('optics-and-ai', { mode: 'arena', arenaSize: 'spacious', populate: false });
   const lamp = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
   const baseBeam = resolvePlayerBeam(run, lamp, { x: 0, y: 1.63, z: 0 });
-  assert.equal(baseBeam.range, 15);
-  assert.equal(baseBeam.powerScale, 1);
+  assert.equal(baseBeam.range, 1.65);
+  assert.equal(baseBeam.powerScale, .22);
 
   setLoot(run, 'light', run.player.x, run.player.z, 'test:light-1');
   advance(run, 0.08, {});
