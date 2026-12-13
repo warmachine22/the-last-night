@@ -54,6 +54,7 @@
       <h2 id="controls-title">Controls</h2>
       <div class="controls-grid">
         <div><h3>Quest VR · Standing</h3><dl>
+          <dt>Starting flashlight</dt><dd>At the title, Y opens Settings. A cycles levels and Y returns.</dd>
           <dt>Move / Snap turn</dt><dd>Left stick / right stick</dd>
           <dt>Creep quietly</dt><dd>Light thumbstick tilt</dd>
           <dt>Fire / Reload</dt><dd>Weapon trigger / right A</dd>
@@ -91,21 +92,29 @@
       <label class="difficulty">Arena size
         <select id="score-difficulty"></select>
       </label>
+      <label class="result-initials">Score initials <input id="initials" maxlength="3" autocomplete="off" spellcheck="false" value="YOU"></label>
       <div id="score-table"></div>
       <button data-back>Back</button>
     </section>
 
     <section class="sheet" id="settings" hidden aria-labelledby="settings-title">
-      <p class="eyebrow">FIELD KIT</p>
-      <h2 id="settings-title">Settings</h2>
+      <div class="settings-heading">
+        <h2 id="settings-title">Settings</h2>
+        <button data-back>Done</button>
+      </div>
+      <fieldset class="starting-light">
+        <legend>Starting flashlight</legend>
+        <div id="light-levels"></div>
+        <output id="light-ranges" aria-live="polite"><span id="light-wide"></span> <span id="light-focused"></span></output>
+        <p id="light-hint"></p>
+      </fieldset>
       <div class="preferences">
         <label><span>Left-handed tools<small>Weapon in the left hand</small></span><input type="checkbox" data-setting="leftHanded"></label>
-        <label><span>VR wrist display<small>Time, wave, ammo and countdown on your flashlight hand</small></span><input type="checkbox" data-setting="wristDisplay"></label>
-        <label><span>Reduced flashes<small>Dim weapon flashes and impact effects</small></span><input type="checkbox" data-setting="reducedFlashes"></label>
-        <label><span>Brighter night<small>Lift the darkest shadows slightly</small></span><input type="checkbox" data-setting="visibility"></label>
-        <label><span>Laser dot<small>Gold on lit vital spots, gray on armor, white on cover.</small></span><input type="checkbox" data-setting="laserDot"></label>
-        <label><span>Volume</span><input type="range" min="0" max="1" step=".05" data-setting="volume"></label>
-        <label><span>Score initials</span><input id="initials" maxlength="3" autocomplete="off" spellcheck="false" value="YOU"></label>
+        <label id="wrist-option" hidden><span>VR wrist display<small>Time, ammo, countdown and flashlight level</small></span><input type="checkbox" data-setting="wristDisplay"></label>
+        <label><span>Reduced flashes<small>Stop ceiling flicker and dim effects</small></span><input type="checkbox" data-setting="reducedFlashes"></label>
+        <label><span>Brighter night<small>Lift shadows and see farther through fog</small></span><input type="checkbox" data-setting="visibility"></label>
+        <label><span>Laser dot<small>Show a color-coded aiming point</small></span><input type="checkbox" data-setting="laserDot"></label>
+        <label><span>Volume <output id="volume-value"></output></span><input type="range" min="0" max="1" step=".05" data-setting="volume"></label>
       </div>
       <div id="pc-menu-settings">
         <details id="pc-settings" class="gun-settings">
@@ -117,8 +126,8 @@
           </div>
         </details>
       </div>
-      <details class="gun-settings">
-        <summary>Gun Angle</summary>
+      <details id="vr-calibration" class="gun-settings" hidden>
+        <summary>VR controller alignment</summary>
         <p class="note">Quest calibration. Adjust in VR for live barrel alignment.</p>
         <div class="sight-preview" aria-hidden="true"><i id="sight-preview"></i></div>
         <div class="preferences">
@@ -127,9 +136,8 @@
         </div>
         <button id="gun-angle-reset" type="button">Reset to Default</button>
       </details>
-      <button data-back>Done</button>
     </section>
-    <footer class="menu-footer"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V12a9 9 0 0 1 18 0V17M3 14H7V21H5Q3 21 3 19ZM21 14H17V21H19Q21 21 21 19Z"/></svg>Headphones recommended</span><span id="build">BUILD 3.0.0</span></footer>
+    <footer class="menu-footer"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V12a9 9 0 0 1 18 0V17M3 14H7V21H5Q3 21 3 19ZM21 14H17V21H19Q21 21 21 19Z"/></svg>Headphones recommended</span><span id="build">BUILD 3.3.0</span></footer>
   </main>
 
   <aside id="hud" hidden aria-label="Run status">
@@ -202,6 +210,9 @@
       </div>
       <label class="result-initials">Score initials <input id="result-initials" maxlength="3" autocomplete="off" spellcheck="false"></label>
       <p id="result-storage" class="note" role="status"></p>
+      <button type="button" id="next-light">
+        Next run flashlight <span id="next-light-value" aria-live="polite"></span>
+      </button>
       <div class="actions">
         <button class="primary" id="restart">New run</button><button id="rematch">Same seed</button>
         <button id="look-around">Look around</button><button id="result-home">Main menu</button>

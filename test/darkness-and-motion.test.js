@@ -57,6 +57,31 @@ test('the beam cannot find a target three metres away until the first optics pic
   assert.equal(beamSettings('wide', createRun(run.seed)).range, 1.65);
 });
 
+test('all starting flashlight levels select real optics and leave earned upgrades in the current run', () => {
+  for (const [level, [wide, focus]] of [[1.65, 2], [3.4, 4.5], [5.8, 7.5], [9, 12]].entries()) {
+    const options = { startingLight: level, populate: false };
+    const run = createRun('night', options);
+    assert.equal(run.startingLight, level);
+    assert.equal(run.metrics.upgrades, 0);
+    assert.equal(beamSettings('wide', run).range, wide);
+    assert.equal(beamSettings('focus', run).range, focus);
+    setLoot(run, 'light', 0, 0);
+    stepRun(run, { lamp });
+    assert.equal(run.player.upgrades.light, Math.min(3, level + 1));
+    assert.equal(run.metrics.upgrades, level === 3 ? 0 : 1);
+    assert.equal(run.startingLight, level);
+    assert.equal(createRun(run.seed, options).player.upgrades.light, level);
+  }
+});
+
+test('maximum starting optics leave the first supply slot open for a different upgrade', () => {
+  const run = createRun('night', { startingLight: 3 });
+  run.nextRelief = 0;
+  const drop = stepRun(run).find((event) => event.type === 'supply');
+  assert.ok(drop && drop.kind !== 'light');
+  assert.ok(!run.loot.some(item => item.kind === 'light'));
+});
+
 test('first timed supply is a reachable lens even without finishing a wave', () => {
   for (const arenaSize of Object.keys(ARENA_SIZES)) {
     const run = createRun('night', { arenaSize });

@@ -1,4 +1,4 @@
-import { BUILD } from './simulation.js';
+import { BUILD, startingLightLevel } from './simulation.js';
 import { gunAngle } from './held-tools.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 
@@ -18,6 +18,7 @@ const defaults = {
   gunPitch: 0,
   gunYaw: 0,
   arenaSize: 'grand',
+  startingLight: 0,
 };
 let fallbackScores = [];
 
@@ -56,6 +57,7 @@ export function loadSettings() {
   }
   settings.sensitivity = Math.max(0.25, Math.min(3, settings.sensitivity));
   settings.fov = Math.round(Math.max(60, Math.min(85, settings.fov)));
+  settings.startingLight = startingLightLevel(settings.startingLight);
   settings.volume = Math.max(0, Math.min(1, settings.volume));
   settings.initials = initials(settings.initials);
   settings.gunPitch = gunAngle(settings.gunPitch);
@@ -125,6 +127,7 @@ export function recordRun(run, id, label) {
     wave: run.wave.number,
     shifts: run.arenaShift.version,
     seed: run.seed,
+    startingLight: run.startingLight,
     version: BUILD,
     difficulty: bucket,
   };

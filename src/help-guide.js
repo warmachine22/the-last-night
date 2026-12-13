@@ -28,7 +28,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Stay oriented',
-      '<p>You start with only a few feet of light. Listen for footsteps and the supply chime. Walk over blue flashlight icons to extend your beam up to three times. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>Choose your starting flashlight in Settings. Level 0 gives you only a few feet of light. Listen for footsteps and the supply chime. Walk over blue flashlight icons to extend your beam until you reach level 3. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
     ),
   ].join('');
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, resolvePlayerBeam, STEP, stepRun, traceAim,
+  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
 import { createPresentation, loadArt } from './presentation.js';
 import { clamp } from './world.js';
@@ -56,6 +56,8 @@ let switchingXR = false;
 void xr.supported().then(ok => {
   $('switch-vr').hidden = !ok;
   $('vr-intro').hidden = !ok;
+  $('wrist-option').hidden = !ok;
+  $('vr-calibration').hidden = !ok;
   $('vr').classList.toggle('primary', ok);
   $('start').classList.toggle('primary', !ok);
   if (!ok) $('vr').before($('start'));
@@ -64,7 +66,7 @@ void xr.supported().then(ok => {
 });
 
 let phase = 'menu', run = createRun('last-night', { populate: false }), runId = '';
-let resultNote = '', deathMessage = '', pauseReason = '';
+let resultRank = '', deathMessage = '', pauseReason = '';
 let yaw = 0.20, pitch = -0.026, roomX = 0, roomZ = 0;
 let joystick = { x: 0, y: 0 }, desktopFire = false, touchFire = false, inspectDrag = false, dragDistance = 0;
 let focusHeld = false, focusAmount = 0, lastWheelAt = -Infinity;
@@ -145,6 +147,7 @@ function start(seed = rapidSeed()) {
   useMouseDrag = false;
   run = createRun(seed, {
     arenaSize: settings.arenaSize,
+    startingLight: settings.startingLight,
     populate: true,
   });
   yaw = pitch = roomX = roomZ = 0;
@@ -212,9 +215,9 @@ function showHome() {
 
 function resultScore() {
   const outcome = recordRun(run, runId, settings.initials);
-  const rank = outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
-  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · `;
-  resultNote = modeTag + run.rules.name + ' · ' + rank + 'Seed ' + run.seed;
+  resultRank = outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
+  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · Starting light L${run.startingLight} · `;
+  const resultNote = modeTag + run.rules.name + ' · ' + resultRank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
 
@@ -284,13 +287,13 @@ function showScores() {
   const table = document.createElement('table');
   table.className = 'records';
   const headings = table.createTHead().insertRow();
-  for (const name of ['#', 'Player', 'Wave', 'Time', 'Kills']) {
+  for (const name of ['#', 'Player', 'Light', 'Wave', 'Time', 'Kills']) {
     const cell = document.createElement('th'); cell.scope = 'col'; cell.textContent = name; headings.append(cell);
   }
   const body = table.createTBody();
   for (const [i, row] of items.entries()) {
     const tr = body.insertRow();
-    for (const part of [i + 1, row.initials, row.wave ?? '—', formatTime(row.time), row.kills]) {
+    for (const part of [i + 1, row.initials, row.startingLight ?? 0, row.wave ?? '—', formatTime(row.time), row.kills]) {
       tr.insertCell().textContent = part;
     }
   }
@@ -322,13 +325,56 @@ function cycleDifficulty() {
   arenaSelect.dispatchEvent(new Event('change'));
 }
 
+// The menu, Quest panel and replay shortcut all select the same lens.
+// Only start() copies the preference into the active run.
+const lightLevels = OPTICS.map((_, level) => {
+  const label = document.createElement('label');
+  const field = document.createElement('input');
+  field.type = 'radio';
+  field.name = 'startingLight';
+  field.value = level;
+  field.addEventListener('change', () => setStartingLight(level));
+  const title = document.createElement('span');
+  title.textContent = 'Level ' + level;
+  label.append(field, title);
+  $('light-levels').append(label);
+  return field;
+});
+
+const lightDistance = metres => metres + ' m (' + (metres / .3048).toFixed(1) + ' ft)';
+function showStartingLight() {
+  const level = settings.startingLight, lens = OPTICS[level];
+  lightLevels[level].checked = true;
+  text('light-wide', 'Wide ' + lightDistance(lens.wide));
+  text('light-focused', 'Focused ' + lightDistance(lens.focus));
+  const left = OPTICS.length - 1 - level;
+  const detail = left ? left + ' more upgrade' + (left === 1 ? '' : 's') + ' available' : 'Maximum reach';
+  text('light-hint', (level === 0 ? 'Default start' : 'New runs') + ' · ' + detail);
+  text('next-light-value', 'Level ' + level + ' · ' + lens.wide + ' m wide ↻');
+}
+
+function setStartingLight(level) {
+  settings.startingLight = level;
+  saveSettings(settings);
+  showStartingLight();
+  panelKey = '';
+}
+function cycleStartingLight() {
+  setStartingLight((settings.startingLight + 1) % OPTICS.length);
+}
+showStartingLight();
+$('next-light').addEventListener('click', cycleStartingLight);
+
 let preferences = false, prefIndex = 0;
 const options = [
-  ['wristDisplay','Wrist display'], ['visibility','Brighter shadows'], ['reducedFlashes','Reduced flashes'],
+  ['startingLight','Starting flashlight'],
+  ['wristDisplay','Wrist display'], ['visibility','Brighter night'], ['reducedFlashes','Reduced flashes'],
   ['leftHanded','Left-handed tools'], ['laserDot','Laser dot']
 ];
 function togglePreference(){
-  const field=document.querySelector('[data-setting="'+options[prefIndex][0]+'"]');
+  const key = options[prefIndex][0];
+  if (key === 'startingLight') return cycleStartingLight();
+  const field=document.querySelector('[data-setting="'+key+'"]');
   field.checked=!field.checked;
   field.dispatchEvent(new Event('input'));
   panelKey='';
@@ -337,6 +383,7 @@ function togglePreference(){
 for (const btn of document.querySelectorAll('[data-panel]')) btn.addEventListener('click', () => showPanel(btn.dataset.panel));
 for (const btn of document.querySelectorAll('[data-back]')) btn.addEventListener('click', () => showPanel('home'));
 function screenLabels() {
+  text('volume-value', Math.round(settings.volume*100) + '%');
   text('sensitivity-value', settings.sensitivity.toFixed(2) + '×');
   text('fov-value', settings.fov + '°');
 }
@@ -761,23 +808,31 @@ function xrUI(sample, trackedView) {
   if (panelKey !== key) {
     panelKey = key;
     const sizeLabel = ARENA_SIZES[settings.arenaSize].name;
+    const [preference, label] = options[prefIndex];
+    const lens = OPTICS[settings.startingLight];
+    const lightLabel = 'Level ' + settings.startingLight + ' of ' + (OPTICS.length - 1) + (settings.startingLight === 0 ? '  (default)' : '');
     const cards = {
       preferences: {
-        title:'Comfort',
-        lines:[options[prefIndex][1] + '    /    ' + (settings[options[prefIndex][0]]?'ON':'OFF'),
-          'X  ·  Next setting', 'A  ·  Switch on or off','Y  ·  Back'],
-        hint:'Y  ·  BACK',
+        title: 'Settings',
+        lines: preference === 'startingLight' ? [
+          label + '    /    ' + lightLabel,
+          'Wide beam    ' + lightDistance(lens.wide),
+          'Focused beam    ' + lightDistance(lens.focus),
+          'A  ·  Cycle starting level for new runs',
+        ] : [label + '    /    ' + (settings[preference] ? 'ON' : 'OFF'), 'A  ·  Switch on or off'],
+        hint:'X  ·  NEXT SETTING     Y  ·  BACK',
+        second: 'SETTING ' + (prefIndex+1) + ' OF ' + options.length,
       },
       menu: {
         title: 'Survive the night',
         lines: [
           'Standing VR    /    ' + sizeLabel,
           'Six gates. Every 30 seconds the walls shift.',
-          'Walk over upgrades. Grip to take gear.',
+          'Flashlight level ' + settings.startingLight + '    /    ' + lens.wide + ' m wide',
           'Y opens your kit. B cycles equipment.',
         ],
         hint: sample.tracked ? 'WEAPON TRIGGER  ·  START' : 'CONNECT BOTH CONTROLLERS',
-        second: 'A  ·  ANGLE     Y  ·  COMFORT     X  ·  SIZE',
+        second: 'A  ·  ANGLE     Y  ·  SETTINGS     X  ·  SIZE',
       },
       paused: {
         title: 'Paused',
@@ -802,8 +857,9 @@ function xrUI(sample, trackedView) {
         title: 'Night over',
         lines: [
           deathMessage,
-          formatTime(run.time) + ' survived' + '   /   ' + run.player.kills + ' kills',
-          `${resultNote}`,
+          formatTime(run.time) + ' survived  ·  ' + run.player.kills + ' kills  ·  Wave ' + run.wave.number + '  ·  ' + run.arenaShift.version + ' shifts',
+          'Starting light L' + run.startingLight + '  ·  ' + resultRank + 'Seed ' + run.seed,
+          'X  ·  Next run flashlight    /    Level ' + settings.startingLight + '  ·  ' + lens.wide + ' m wide',
         ],
         hint: 'TRIGGER  ·  NEW RUN',
         second: 'GRIP · SAME SEED    A · LOOK AROUND    Y · MENU',
@@ -890,7 +946,7 @@ function frame(now, xrFrame) {
           else if (sample.anglePitch || sample.angleYaw) {
             updateGunSettings(settings.gunPitch + sample.anglePitch, settings.gunYaw + sample.angleYaw);
           }
-        } else if (phase === 'menu' && sample.pause) preferences=true;
+        } else if (phase === 'menu' && sample.pause) { preferences=true; prefIndex=0; }
         else if (phase === 'menu' && sample.menuDifficulty) cycleDifficulty();
         else if (phase === 'paused' && !mapMode && sample.interact) void leaveVR();
         else if (phase === 'paused' && !mapMode && sample.menuDifficulty) showHome();
@@ -904,6 +960,7 @@ function frame(now, xrFrame) {
         else inspectFlashlights(run, sample);
       } else if (phase === 'results') {
         if(sample.pause) showHome();
+        else if (sample.menuDifficulty) cycleStartingLight();
         else if (sample.reload && run.status === 'dead') lookAround();
         else if (performance.now() - deathAt > 950) {
           if (sample.fire) start();

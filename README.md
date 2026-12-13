@@ -8,11 +8,13 @@ Six gates feed the room. A warning sounds three seconds before the walls shift, 
 
 The ceiling lights are out until the first shift. Later, at most two fixtures can flicker in a room. Blackout stays dark. **Reduced flashes** replaces the flicker with dim, steady light. **Brighter night** lifts shadows without extending the flashlight itself.
 
+Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, press X on the results screen to cycle the level, then grip to replay. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
+
 Listen for the supply chime. If you have no optics at 17 seconds, a blue flashlight pickup appears nearby. Wave rewards include optics until you reach level three. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
 
 | Optics | Wide | Focus |
 | --- | ---: | ---: |
-| Start | 1.65 m | 2 m |
+| 0 (default) | 1.65 m | 2 m |
 | 1 | 3.4 m | 4.5 m |
 | 2 | 5.8 m | 7.5 m |
 | 3 | 9 m | 12 m |
@@ -31,7 +33,7 @@ Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch con
 | --- | --- |
 | Start or resume | Primary trigger |
 | Change size on the title screen | X |
-| Comfort settings on the title screen | Y, then X to advance and A to toggle |
+| Settings on the title screen | Y to open or return, A to cycle starting flashlight level, X to advance to other settings |
 | Movement and snap turn | Left and right sticks |
 | Flashlight and beam width | Light-hand trigger and X |
 | Collect equipment | Primary grip |
@@ -40,7 +42,7 @@ Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch con
 | Switch between paused panels | B |
 | Leave VR and keep the run paused | Primary grip on the pause menu |
 | End the run without a score | X on the pause menu |
-| After death | Trigger for a new run, grip to replay, A to inspect, Y for home |
+| After death | X to change starting light, trigger for a new run, grip to replay, A to inspect, Y for home |
 
 Use the flashlight-hand display to check elapsed time, wave, countdown and supplies. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
 

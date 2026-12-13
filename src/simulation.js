@@ -11,7 +11,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.2.0';
+export const BUILD = '3.3.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -38,6 +38,10 @@ export const OPTICS = [
   { wide: 5.8, focus: 7.5, powerScale: .72 },
   { wide: 9, focus: 12, powerScale: 1 },
 ];
+export function startingLightLevel(value) {
+  return Number.isInteger(value) && value >= 0 && value < OPTICS.length ? value : 0;
+}
+
 export const UPGRADES = {
   stride: { name: 'Adrenaline', cap: 2, color: '#6ce4be', description: '+6% movement speed' },
   magnet: { name: 'Scavenger', cap: 2, color: '#abbafe', description: '+0.65 m pickup radius' },
@@ -342,11 +346,12 @@ function spawnWaveRewards(run, clearedWave) {
   }
 }
 
-export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand' } = {}) {
+export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingLight = 0 } = {}) {
   const key = arenaSizeKey(arenaSize);
   const rules = ARENA_SIZES[key];
   const world = createWorld(seed, rules);
   const upgrades = Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0]));
+  upgrades.light = startingLightLevel(startingLight);
   const magazines = { pistol: GUNS.pistol.capacities[0], flaregun: GUNS.flaregun.capacities[0] };
 
   const run = {
@@ -354,6 +359,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     mode: 'arena',
     difficulty: key,
     arenaSize: key,
+    startingLight: upgrades.light,
     rules,
     world,
     populate,

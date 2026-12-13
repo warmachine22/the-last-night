@@ -183,13 +183,22 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     saveSettings({ mode: 'arena', arenaSize: 'compact', seated: true, invertY: true, fov: 180, sensitivity: -2 });
     const prefs = loadSettings();
     assert.ok(!Object.hasOwn(prefs, 'seated'));
+    assert.equal(prefs.startingLight, 0);
+    for (const bad of [-1, 4, 1.5, '2', null]) {
+      saveSettings({ ...prefs, startingLight: bad });
+      assert.equal(loadSettings().startingLight, 0);
+      assert.equal(createRun('light', { startingLight: bad }).player.upgrades.light, 0);
+    }
+    saveSettings({ ...prefs, startingLight: 2 });
+    assert.equal(loadSettings().startingLight, 2);
     assert.ok(prefs.invertY);
     assert.equal(prefs.fov, 85);
     assert.equal(prefs.sensitivity, .25);
     assert.equal(prefs.arenaSize, 'grand');
     saveSettings({ ...prefs, arenaSize: 'compact' });
     assert.equal(loadSettings().arenaSize, 'compact');
-    const run = createRun('records');
+    const run = createRun('records', { startingLight: 1 });
+    run.player.upgrades.light = 3;
     values.set('thelastnight.scores.v1', JSON.stringify([{ id: 'archived', difficulty: 'legacy' }]));
     run.time = 45;
     run.player.kills = 26;
@@ -202,6 +211,7 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
       ['two', 'one'],
     );
     assert.equal(listScores('compact').length, 0);
+    assert.equal(listScores()[0].startingLight, 1);
     assert.match(values.get('thelastnight.scores.v1'), /archived/);
   } finally {
     if (old) Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: old });
