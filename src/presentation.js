@@ -10,7 +10,7 @@ import { reloadMount } from './held-tools.js';
 import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-motion.js';
 import { DIG_TIME } from './encounters.js';
 import { encounterArt } from './encounter-art.js';
-import { CAST, ceilingPower, OUTFITS } from './night.js';
+import { CAST, ceilingPower, nightTime, OUTFITS } from './night.js';
 import { beamAir, beamTexture } from './night-lighting.js';
 
 const textures = new THREE.TextureLoader();
@@ -281,7 +281,7 @@ export function createPresentation(scene, art, layouts) {
     // flares and shift warnings alone.
     // Late processions sometimes approach under a failed lighting circuit.
     // Ambient intensity fades smoothly and the room clock keeps running.
-    const outage = run.time >= 1080 && run.pacing.pattern === 'trail' && nextAt - run.time > 15;
+    const outage = nightTime(run) >= 1080 && run.pacing.pattern === 'trail' && nextAt - run.time > 15;
     const dark = run.pacing.quiet || outage;
     const bright = dark ? .022 : opening ? .038 : room.name === 'Blackout' ? .045 : .11;
     ambient.intensity+=(bright*(settings.visibility?4:1)-ambient.intensity)*mix;

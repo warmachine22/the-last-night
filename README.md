@@ -1,6 +1,6 @@
 # The Last Night
 
-A single-player, endless survival game built for standing VR on Quest, with a mouse-and-keyboard FPS view on PC. The only game mode is Fight in Tight Space. Each run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24, 32 and 60 m. Select **60 m** in Quest settings or **Vast (60 m)** on the desktop title screen to try the largest floor. A saved size takes precedence after the first launch of version 3.
+A single-player, endless survival game built for standing VR on Quest, with a mouse-and-keyboard FPS view on PC. The only game mode is Fight in Tight Space. A normal run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24, 32 and 60 m. Select **60 m** in Quest settings or **Vast (60 m)** on the desktop title screen to try the largest floor. A saved size takes precedence after the first launch of version 3.
 
 ## A run
 
@@ -22,6 +22,27 @@ The first gate opens nine seconds in. Use the flashlight to find the floor and l
 Each new variant gets a solo entrance at the next available gate. A gate can open while other infected are still in the room. The active limit ramps up gradually, and the interval between groups continues to shrink after 25 minutes.
 
 The automatic ceiling lights stay off until the first shift and during Blackout. Emergency lights have their own batteries and work in both situations. Two ceiling fixtures can light the room at a time. **Reduced flashes** smooths the flicker. **Brighter night** lifts shadows without extending the flashlight itself.
+
+### Starting wave
+
+Open **Settings → Starting wave** on Quest or PC. Select **1** for the normal opening. Waves **5–40** start unranked tests with all five weapons, full magazines, maximum reserves, one vest and at least a Level 4 flashlight. Test 5 and 6 still work. Lower flashlight preferences return when you go back to wave 1. Other upgrades remain collectible.
+
+The setting persists on this browser. Changing it during a pause affects the next run. After death, change the starting wave on the results screen and select **New run** or **Same seed**. Play continues beyond wave 40.
+
+The wave number sets the scheduled count, durability and movement speed. Gate timing, enemy availability, room conditions and pursuit also depend on elapsed time. A jump approximates that time from simulated clears across eight seeds, rounded to a fresh room. Your survival clock starts at zero. The first gate opens after half a second and the first room change comes after 30 seconds.
+
+| Test wave | Approximate time into the night | Scheduled infected | Initial live limit | Base gap between groups |
+| ---: | ---: | ---: | ---: | ---: |
+| 5 | 4:00 | 7 | 6 | 9.00 s |
+| 10 | 8:30 | 14 | 9 | 5.83 s |
+| 15 | 13:30 | 24 | 12 | 4.25 s |
+| 20 | 19:00 | 34 | 15 | 3.09 s |
+| 25 | 24:30 | 44 | 17 | 2.46 s |
+| 30 | 29:30 | 48 | 18 | 2.17 s |
+| 35 | 35:00 | 48 | 18 | 1.90 s |
+| 40 | 39:30 | 48 | 18 | 1.75 s |
+
+The room, attack pattern, number of active infected and random variation affect the actual gap. Stalled waves can receive reinforcements.
 
 ### Wall switches
 
@@ -78,7 +99,7 @@ Each shrieker has a continuous run loop as well as the full burst with its warni
 
 Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
 
-Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a level or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting light and arena size apply to new runs only.
+Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a level or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting wave, starting light and arena size apply to new runs only.
 
 | In the headset | Control |
 | --- | --- |

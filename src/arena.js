@@ -60,7 +60,7 @@ function rayAABB(origin, ray, minX, maxX, minY, maxY, minZ, maxZ, max) {
 
 // Builds a 6-sided regular hexagonal combat arena with 6 doorway entry alcoves and
 // a uniform grid of floor cubes that shift vertically in multi-block patterns every 30 s.
-export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
+export function createArena(seed, { diameter = 24, cellSize = 2.2, initialDensity } = {}) {
   const rng = makeRng(`${seed}:arena:${diameter}`);
   const apothem = diameter / 2;
   const circumradius = apothem / Math.cos(Math.PI / 6);
@@ -531,7 +531,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
   }
 
   // Initial cube formation right at run start with safe margin around player spawn (0, 0)
-  shiftLayout([{ x: 0, z: 0, radius: cellSize * 1.1 }], true);
+  shiftLayout([{ x: 0, z: 0, radius: cellSize * 1.1 }], true, initialDensity);
   for (const t of tiles) {
     t.height = t.targetHeight;
     t.solid = t.targetHeight > 0 || t.height >= 0.45;

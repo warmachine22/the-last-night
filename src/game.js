@@ -2,8 +2,9 @@ import { enterBody, leaveBody, handleSlot, toggleHead } from './body.js';
 import { createHands } from './vr-gear.js';
 import * as THREE from 'three';
 import {
-  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
+  beamSettings, BUILD, createRun, GUNS, initialLight, inspectFlashlights, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
+import { START_WAVES, startingWaveNumber } from './progression.js';
 import { createPresentation, loadArt } from './presentation.js';
 import { groundWarning } from './encounters.js';
 import { clamp } from './world.js';
@@ -159,6 +160,7 @@ function start(seed = rapidSeed()) {
   run = createRun(seed, {
     arenaSize: settings.arenaSize,
     startingLight: settings.startingLight,
+    startingWave: settings.startingWave,
     populate: true,
   });
   if (xr.active) enterBody(run.player, settings.leftHanded);
@@ -227,7 +229,8 @@ function resultScore() {
   const outcome = recordRun(run, runId, settings.initials);
   $('result-initials').parentElement.hidden = !!outcome.testing;
   resultRank = outcome.testing ? 'Unranked test · ' : outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
-  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · Starting light ${run.startingLight + 1} · `;
+  const progress = run.startingWave > 1 ? 'Started on wave ' + run.startingWave : run.arenaShift.version + ' shifts';
+  const modeTag = `${progress} · Starting light ${run.startingLight + 1} · `;
   const resultNote = modeTag + run.rules.name + ' · ' + resultRank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
@@ -336,26 +339,54 @@ function cycleDifficulty() {
   arenaSelect.dispatchEvent(new Event('change'));
 }
 
-// The menu, Quest panel and replay shortcut all select the same lens.
-// Only start() copies the preference into the active run.
-const lightLevels = OPTICS.map((_, level) => {
+// Only start() copies these next-run preferences to the live simulation.
+function startChoice(container, name, value, caption, onChange) {
   const label = document.createElement('label');
   const field = document.createElement('input');
   field.type = 'radio';
-  field.name = 'startingLight';
-  field.value = level;
-  field.addEventListener('change', () => setStartingLight(level));
+  field.name = name;
+  field.value = value;
+  field.addEventListener('change', () => onChange(value));
   const title = document.createElement('span');
-  title.textContent = lightName(level);
-  if (level > MAX_LENS_UPGRADES) label.className = 'test-optics';
+  title.textContent = caption;
   label.append(field, title);
-  $('light-levels').append(label);
+  $(container).append(label);
+  return field;
+}
+
+const waveLevels = START_WAVES.map(wave => {
+  const field = startChoice('wave-levels', 'startingWave', wave, wave, setStartingWave);
+  field.setAttribute('aria-label', 'Wave ' + wave);
+  $('next-wave').add(new Option(wave === 1 ? '1 · Normal' : wave + ' · Test', wave));
+  return field;
+});
+$('next-wave').addEventListener('change', e => setStartingWave(Number(e.target.value)));
+
+const lightLevels = OPTICS.map((_, level) => {
+  const field = startChoice('light-levels', 'startingLight', level, lightName(level), setStartingLight);
+  if (level > MAX_LENS_UPGRADES) field.parentElement.className = 'test-optics';
   return field;
 });
 
+function setStartingWave(wave) {
+  settings.startingWave = startingWaveNumber(wave);
+  saveSettings(settings);
+  showStartOptions();
+  menuRevision++;
+}
+
 const lightDistance = metres => metres + ' m (' + (metres / .3048).toFixed(1) + ' ft)';
-function showStartingLight() {
-  const level = settings.startingLight, lens = OPTICS[level];
+function showStartOptions() {
+  const wave = settings.startingWave, testing = wave > 1;
+  const level = initialLight(settings.startingLight, wave), lens = OPTICS[level];
+  waveLevels[START_WAVES.indexOf(wave)].checked = true;
+  $('next-wave').value = wave;
+  text('run-mode', testing ? 'Wave ' + wave + ' · Unranked test' : 'Endless survival');
+  text('wave-hint', testing
+    ? 'Unranked test · All five weapons, full ammo, armor and flashlight ' + lightName(level) + '.'
+    : 'Wave 1 starts a normal run. Waves 5–40 give you full gear for unranked testing.');
+  $('wave-hint').classList.toggle('testing', testing);
+  lightLevels.forEach((field, i) => field.disabled = testing && i < MAX_LENS_UPGRADES);
   lightLevels[level].checked = true;
   text('light-wide', 'Wide ' + lightDistance(lens.wide));
   text('light-focused', 'Focused ' + lightDistance(lens.focus));
@@ -368,13 +399,14 @@ function showStartingLight() {
 function setStartingLight(level) {
   settings.startingLight = level;
   saveSettings(settings);
-  showStartingLight();
+  showStartOptions();
   menuRevision++;
 }
 function cycleStartingLight() {
-  setStartingLight((settings.startingLight + 1) % OPTICS.length);
+  const level = initialLight(settings.startingLight, settings.startingWave);
+  setStartingLight(level + 1 < OPTICS.length ? level + 1 : initialLight(0, settings.startingWave));
 }
-showStartingLight();
+showStartOptions();
 $('next-light').addEventListener('click', cycleStartingLight);
 
 let menuPage = '', returnToSettings = false;
@@ -527,7 +559,7 @@ document.addEventListener('keydown', event => {
   if (xr.active || switchingXR || event.ctrlKey || event.altKey || event.metaKey) return;
   if (phase === 'viewer') return viewer.keydown(event);
   if (phase==='menu' && event.code==='Escape') showPanel('home');
-  if (event.code !== 'Escape' && event.target.matches?.('input, textarea')) return;
+  if (event.code !== 'Escape' && event.target.matches?.('input, textarea, select')) return;
   if (phase === 'playing') {
     held.add(event.code);
     const slot = slotForKey(event.code);
@@ -850,6 +882,7 @@ function xrMenuInput(sample) {
     case 'kit': return openMapView();
     case 'controls':
     case 'gear':
+    case 'waves':
     case 'settings':
     case 'end': menuPage = key; return;
     case 'angle':
@@ -857,7 +890,15 @@ function xrMenuInput(sample) {
       calibrating = true;
       menuPage = 'angle';
       return;
+    case 'wave':
+      setStartingWave(Number(value));
+      menuPage = phase === 'results' ? '' : 'settings';
+      return;
     case 'back':
+      if (menuPage === 'waves') {
+        menuPage = phase === 'results' ? '' : 'settings';
+        return;
+      }
       if (mapMode) return openMapView();
       menuPage = calibrating && returnToSettings ? 'settings' : '';
       calibrating = returnToSettings = false;

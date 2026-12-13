@@ -189,6 +189,14 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     const prefs = loadSettings();
     assert.ok(!Object.hasOwn(prefs, 'seated'));
     assert.equal(prefs.startingLight, 0);
+    assert.equal(prefs.startingWave, 1);
+    for (const bad of [-1, 0, 4, 16, 45, '40', null]) {
+      saveSettings({ ...prefs, startingWave: bad });
+      assert.equal(loadSettings().startingWave, 1);
+    }
+    saveSettings({ ...prefs, startingWave: 40, startingLight: 1 });
+    assert.equal(loadSettings().startingWave, 40);
+    assert.equal(loadSettings().startingLight, 1);
     for (const bad of [-1, 6, 1.5, '2', null]) {
       saveSettings({ ...prefs, startingLight: bad });
       assert.equal(loadSettings().startingLight, 0);

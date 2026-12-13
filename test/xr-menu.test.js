@@ -15,7 +15,7 @@ const state = {
 test('Quest buttons have separate, reachable hit areas and ignore misses and disabled actions', () => {
   const run = createRun('panels');
   enterBody(run.player);
-  for (const page of ['menu', 'gear', 'controls', 'settings', 'paused', 'map', 'angle', 'end', 'results']) {
+  for (const page of ['menu', 'gear', 'controls', 'settings', 'waves', 'paused', 'map', 'angle', 'end', 'results']) {
     const layout = menuLayout(page, { ...state, run });
     assert.equal(menuHit(layout, 0, 0), undefined);
     assert.ok(layout.buttons.length > 0);
@@ -174,4 +174,19 @@ test('returning controller poses require release before a new grip, trigger or l
   buttons.forEach(b => b.pressed = true);
   check(sample(), true);
   xr.finish();
+});
+
+test('Quest wave jumps are reachable from settings and results, with a minimum light of level 4', () => {
+  const setup = { ...state, settings: { ...state.settings, startingWave: 40, startingLight: 1 } };
+  const choices = menuLayout('waves', setup).buttons.filter(b => b.id.startsWith('wave:'));
+  assert.deepEqual(choices.map(b => b.id), [1,5,10,15,20,25,30,35,40].map(w => 'wave:' + w));
+  assert.equal(choices.find(b => b.style === 'selected').id, 'wave:40');
+  for (const page of ['settings', 'results']) {
+    const layout = menuLayout(page, setup);
+    const wave = layout.buttons.find(b => b.id === 'waves');
+    assert.equal(menuHit(layout, wave.x + 10, wave.y + 10), 'waves');
+    const lights = layout.buttons.filter(b => b.id.startsWith('light:'));
+    assert.equal(lights[3].style, 'selected');
+    for (const b of lights.slice(0, 3)) assert.equal(menuHit(layout, b.x + 10, b.y + 10), undefined);
+  }
 });

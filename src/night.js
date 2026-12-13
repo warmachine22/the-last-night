@@ -140,8 +140,14 @@ export function nextRoom(shift, random) {
   return shift.room;
 }
 
+// Wave tests advance difficulty without crediting any survival time or
+// fast-forwarding timers for movement, digging, supplies or room shifts.
+export function nightTime(run) {
+  return run.time + (run.startOffset ?? 0);
+}
+
 export function pressure(run) {
   // The clock drives pursuit even if a player holds the last zombie alive.
   // A fast clear has only a small effect on the next encounter.
-  return 1 - Math.exp(-run.time / 1100 - Math.min(.12, (run.wave.number - 1) * .005));
+  return 1 - Math.exp(-nightTime(run) / 1100 - Math.min(.12, (run.wave.number - 1) * .005));
 }

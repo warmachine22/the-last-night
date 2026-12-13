@@ -1,4 +1,5 @@
 import { BUILD, MAX_LENS_UPGRADES, startingLightLevel } from './simulation.js';
+import { startingWaveNumber } from './progression.js';
 import { gunAngle } from './held-tools.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 
@@ -19,6 +20,7 @@ const defaults = {
   gunYaw: 0,
   arenaSize: 'grand',
   startingLight: 0,
+  startingWave: 1,
 };
 let fallbackScores = [];
 
@@ -58,6 +60,7 @@ export function loadSettings() {
   settings.sensitivity = Math.max(0.25, Math.min(3, settings.sensitivity));
   settings.fov = Math.round(Math.max(60, Math.min(85, settings.fov)));
   settings.startingLight = startingLightLevel(settings.startingLight);
+  settings.startingWave = startingWaveNumber(settings.startingWave);
   settings.volume = Math.max(0, Math.min(1, settings.volume));
   settings.initials = initials(settings.initials);
   settings.gunPitch = gunAngle(settings.gunPitch);
@@ -117,7 +120,7 @@ function compare(a, b) {
 }
 
 export function recordRun(run, id, label) {
-  if (run.startingLight > MAX_LENS_UPGRADES) return { testing: true, saved: false, place: 0 };
+  if (run.startingWave > 1 || run.startingLight > MAX_LENS_UPGRADES) return { testing: true, saved: false, place: 0 };
   const bucket = bucketKey(run.arenaSize);
   const entry = {
     id,

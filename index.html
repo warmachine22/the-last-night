@@ -19,7 +19,7 @@
       <div class="personal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18V9A6 6 0 0 1 6 9ZM6 5H2Q2 13 7 12M18 5H22Q22 13 17 12M12 15V21M7 21H17"/></svg> BEST TIME <b id="best-time">—:—</b></div>
     </header>
     <section class="hero" aria-labelledby="title" id="home">
-      <p class="eyebrow">Endless survival</p>
+      <p class="eyebrow" id="run-mode">Endless survival</p>
       <h1 id="title">THE LAST <br>NIGHT</h1>
       <p class="lede">The walls shift. The dead keep coming.<br>How long can you survive?</p>
       <label class="size">Arena size
@@ -111,9 +111,14 @@
         <h2 id="settings-title">Settings</h2>
         <button data-back>Done</button>
       </div>
-      <fieldset class="starting-light">
+      <fieldset class="run-option" aria-describedby="wave-hint">
+        <legend>Starting wave</legend>
+        <div id="wave-levels" class="start-choices"></div>
+        <p id="wave-hint" aria-live="polite"></p>
+      </fieldset>
+      <fieldset class="run-option">
         <legend>Starting flashlight</legend>
-        <div id="light-levels"></div>
+        <div id="light-levels" class="start-choices"></div>
         <output id="light-ranges" aria-live="polite"><span id="light-wide"></span> <span id="light-focused"></span></output>
         <p id="light-hint"></p>
       </fieldset>
@@ -281,6 +286,7 @@
       </div>
       <label class="result-initials">Score initials <input id="result-initials" maxlength="3" autocomplete="off" spellcheck="false"></label>
       <p id="result-storage" class="note" role="status"></p>
+      <label class="difficulty next-wave">Next run wave <select id="next-wave"></select></label>
       <button type="button" id="next-light">
         Next run flashlight <span id="next-light-value" aria-live="polite"></span>
       </button>

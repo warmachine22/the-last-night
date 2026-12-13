@@ -2,7 +2,7 @@ import { HANDS, canLoad, handleSlot, inHand, isTool } from './body.js';
 import { newGroundWatch, placeSwitches, stepGround, stepCircuits } from './encounters.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 import { GAITS, SPRINTS, WALKS } from './gaits.js';
-import { CAST, OUTFITS, ROOMS, nextRoom, pressure } from './night.js';
+import { CAST, OUTFITS, ROOMS, nextRoom, nightTime, pressure } from './night.js';
 import {
   animatedAnchors, attackContact, attackDirection, burstPhase, BURST_BRAKE, BURST_LOAD, BURST_RUN,
   enemyMotion, HIT_SEGMENTS, hitRadii, stumbleDuration, updateEnemyFooting,
@@ -10,14 +10,14 @@ import {
 import { syncActiveRoster } from './horde.js';
 import {
   restDuration, createPacing, drawAppearance, gateEnemy, gateLimit, groupSize,
-  nextGap, nextPattern, reinforcementDelay,
+  nextGap, nextPattern, reinforcementDelay, startingWaveNumber, waveOffset,
 } from './progression.js';
 import { ARENA_SHIFT_INTERVAL } from './arena.js';
 import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '4.0.0';
+export const BUILD = '4.1.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -330,7 +330,7 @@ function newWave(number) {
 
 function availableUpgrades(run) {
   const levels = run.player.upgrades;
-  return Object.keys(UPGRADES).filter(k => levels[k] < (k === 'light' ? lightLimit(run.time) : UPGRADES[k].cap));
+  return Object.keys(UPGRADES).filter(k => levels[k] < (k === 'light' ? lightLimit(nightTime(run)) : UPGRADES[k].cap));
 }
 
 function spawnWaveRewards(run, clearedWave) {
@@ -379,12 +379,26 @@ function spawnWaveRewards(run, clearedWave) {
   }
 }
 
-export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingLight = 0 } = {}) {
+// Preserve manual Test 5 and 6 optics and the player's normal saved preference.
+export function initialLight(level, wave) {
+  return Math.max(startingLightLevel(level), startingWaveNumber(wave) > 1 ? MAX_LENS_UPGRADES : 0);
+}
+
+export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingLight = 0, startingWave = 1 } = {}) {
+  startingWave = startingWaveNumber(startingWave);
+  const startOffset = waveOffset(startingWave);
   const key = arenaSizeKey(arenaSize);
   const rules = ARENA_SIZES[key];
-  const world = createWorld(seed, rules);
+  // Advance the room deck only. Generate one settled layout using the
+  // normal spawn clearance, without replaying skipped gameplay or rewards.
+  const arenaShift = {
+    nextAt: ARENA_SHIFT_INTERVAL, version: Math.floor(startOffset / ARENA_SHIFT_INTERVAL),
+    moving: false, room: ROOMS[0], circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle'),
+  };
+  for (let i = 0; i < arenaShift.version; i++) nextRoom(arenaShift, arenaShift.random);
+  const world = createWorld(seed, { ...rules, initialDensity: arenaShift.room.walls });
   const upgrades = Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0]));
-  upgrades.light = startingLightLevel(startingLight);
+  upgrades.light = initialLight(startingLight, startingWave);
   const magazines = { pistol: GUNS.pistol.capacities[0], flaregun: GUNS.flaregun.capacities[0] };
 
   const run = {
@@ -392,7 +406,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     mode: 'arena',
     difficulty: key,
     arenaSize: key,
-    startingLight: upgrades.light,
+    startingLight: upgrades.light, startingWave, startOffset,
     rules,
     world,
     populate,
@@ -438,10 +452,9 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     events: [],
     offer: null,
     beam: null,
-    wave: newWave(1),
-    pacing: createPacing(seed),
-    arenaShift: { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false, room: ROOMS[0],
-      circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle') },
+    wave: newWave(startingWave),
+    pacing: createPacing(seed, startOffset),
+    arenaShift,
     nextRelief: FIRST_LENS, nextFootfall: 0,
     nextId: 1,
     nextAttack: 0,
@@ -449,6 +462,15 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     metrics: { shots: 0, dryFire: 0, roundsPicked: 0, flaresPicked: 0, upgrades: 0, pickups: {}, damage: {} },
   };
 
+  if (startOffset) {
+    const { player } = run;
+    for (const [id, gun] of Object.entries(GUNS)) player.magazines[id] = gun.capacities[0];
+    player.armor = 1;
+    player.reserve = ARENA_RESERVE_MAX;
+    player.flares = FLARE_RESERVE_MAX;
+    run.pacing.pattern = nextPattern(run);
+    run.nextRelief = 20 + run.rng() * 8;
+  }
   run.ground = newGroundWatch(run.player);
   run.switches = placeSwitches(run);
   return run;
@@ -461,7 +483,7 @@ export function addEnemy(run, kind, x, z, meta = {}) {
   // Presentation choices have their own stream so they don't reroll the room.
   const { wardrobe, lastWalk, random: draw } = run.cast;
   // Directly created actors (e.g. animation tests) can use the whole cast.
-  const appearance = drawAppearance(run.cast, kind, meta.gate ? run.time : Infinity, meta.appearance);
+  const appearance = drawAppearance(run.cast, kind, meta.gate ? nightTime(run) : Infinity, meta.appearance);
   const styles = WALKS[appearance];
   const walk = lastWalk[appearance] === styles[0] && styles.length > 1 ? styles[1] : styles[0];
   lastWalk[appearance] = walk;
@@ -727,7 +749,7 @@ function takeLoot(run, confirm, hand) {
 
   for (const l of nearby) {
     const k = l.kind;
-    if (k === 'light' && run.populate && p.upgrades.light >= lightLimit(run.time)) continue;
+    if (k === 'light' && run.populate && p.upgrades.light >= lightLimit(nightTime(run))) continue;
     if (Object.hasOwn(p.magazines, k) || (k.startsWith('armor') && Number(k.at(-1)) <= p.armor)) continue;
     if (!run.world.clear(eye(run.world, p, 0.6), { ...l, y: l.y + 0.44 })) continue;
 
@@ -1145,7 +1167,7 @@ function openGates(run, count) {
   const { wave, pacing, time, world } = run;
   const doors = [];
   const forceRear = wave.frontDoorSpawns >= 2;
-  const opening = time < 120;
+  const opening = nightTime(run) < 120;
   for (let i = 0; i < count; i++) {
     const id = pickSpawnDoor(run, doors, forceRear);
     doors.push(id);
@@ -1314,7 +1336,7 @@ export function stepRun(run, input = {}, dt = STEP) {
     }
   }
   if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105)
-    && (l.kind !== 'light' || p.upgrades.light < (run.populate ? lightLimit(run.time) : UPGRADES.light.cap)));
+    && (l.kind !== 'light' || p.upgrades.light < (run.populate ? lightLimit(nightTime(run)) : UPGRADES.light.cap)));
 
   stepGround(run);
   if (run.status === 'dead') return run.events;

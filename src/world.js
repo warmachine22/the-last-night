@@ -36,7 +36,7 @@ function makeClearWalk(blocksFn) {
 }
 
 export function createWorld(seed, opts = {}) {
-  const arena = createArena(seed, { diameter: opts.diameter || 40, cellSize: opts.cellSize || 2.5 });
+  const arena = createArena(seed, { diameter: opts.diameter || 40, cellSize: opts.cellSize || 2.5, initialDensity: opts.initialDensity });
   const move = (point, dx, dz, radius, allowDoorAlcove = false) => {
     if (!arena.blocks(point.x + dx, point.z + dz, radius, allowDoorAlcove)) {
       point.x += dx;

@@ -1,8 +1,15 @@
 import { MAX_ACTIVE_ZOMBIES } from './horde.js';
-import { CAST, pressure } from './night.js';
+import { CAST, nightTime, pressure } from './night.js';
 import { clamp, random } from './world.js';
 
-// Time is active play time in seconds. Interpolate between these points so a
+// Approximate arrival times for quick clears, rounded to a fresh 30 s room.
+// Wave duration varies with player performance. These are testing presets.
+const startSeconds = { 1: 0, 5: 240, 10: 510, 15: 810, 20: 1140, 25: 1470, 30: 1770, 35: 2100, 40: 2370 };
+export const START_WAVES = Object.keys(startSeconds).map(Number);
+export const startingWaveNumber = value => START_WAVES.includes(value) ? value : 1;
+export const waveOffset = wave => startSeconds[startingWaveNumber(wave)];
+
+// Time is difficulty time in seconds. Interpolate between these points so a
 // clock threshold never releases a whole wave. Group limits are hard ceilings.
 const stages = [
   // time, seconds between groups, live limit, group limit, runner weight, brute weight
@@ -36,16 +43,19 @@ export const debuts = {
 };
 const introductions = Object.keys(debuts).filter(id => debuts[id] > 0);
 
-export function createPacing(seed) {
+export function createPacing(seed, offset = 0) {
   const draw = random(seed + ':pacing');
   return {
-    draw, nextQuiet: 240 + 75 * draw(), quiet: false, pattern: 'hunt',
-    debut: 0, nextSpecial: 0, nextBrute: 0, consecutiveSpecials: 0,
+    draw, nextQuiet: offset ? 130 + 115 * draw() : 240 + 75 * draw(),
+    quiet: false, pattern: offset ? null : 'hunt',
+    debut: introductions.filter(id => debuts[id] <= offset).length,
+    nextSpecial: 0, nextBrute: 0, consecutiveSpecials: 0,
   };
 }
 
 export function nextPattern(run) {
-  const { time, pacing } = run;
+  const time = nightTime(run);
+  const { pacing } = run;
   if (time + 1e-7 < 180) return 'hunt';
   const choices = ['hunt', 'trail'];
   if (time + 1e-7 >= 360) choices.push('crossing');
@@ -55,16 +65,18 @@ export function nextPattern(run) {
 }
 
 export function gateLimit(run) {
-  const { time, player, arenaShift } = run;
+  const time = nightTime(run);
+  const { player, arenaShift } = run;
   // Let the first lone arrival and the sound of the first shift breathe.
-  if (time < 180 && (arenaShift.nextAt - time <= 4 || arenaShift.moving)) return 0;
+  if (time < 180 && (arenaShift.nextAt - run.time <= 4 || arenaShift.moving)) return 0;
   if (time >= 30 && time < 32) return 0;
   if (time < (player.upgrades.light ? 36 : 39)) return 1;
   return Math.min(MAX_ACTIVE_ZOMBIES, paceAt(time).active);
 }
 
 export function nextGap(run, count) {
-  const { time, arenaShift, pacing } = run;
+  const time = nightTime(run);
+  const { arenaShift, pacing } = run;
   const pace = paceAt(time);
   const variation = .82 + pacing.draw() * .36;
   const room = 1 + (arenaShift.room.delay - 1) * Math.min(1, time / 480);
@@ -79,7 +91,8 @@ export function nextGap(run, count) {
 }
 
 export function groupSize(run) {
-  const { time, pacing } = run;
+  const time = nightTime(run);
+  const { pacing } = run;
   const id = introductions[pacing.debut];
   if (pacing.quiet || (id && time >= debuts[id]) || pacing.pattern === 'trail') return 1;
   const max = paceAt(time).group;
@@ -100,7 +113,7 @@ export function familyWeights(time, room) {
 }
 
 export function gateEnemy(run) {
-  const { time, pacing: p } = run;
+  const time = nightTime(run), p = run.pacing;
   const debut = introductions[p.debut];
   let kind = 'shambler', appearance;
   if (debut && time >= debuts[debut]) {

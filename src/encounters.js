@@ -1,4 +1,5 @@
 // The switch, digging and gate schedules use independent clocks and random streams.
+import { nightTime } from './night.js';
 import { clamp, distance, random } from './world.js';
 
 export const SEARCH_TIME = 15;
@@ -147,9 +148,9 @@ export function placeSwitches(run) {
   const {
     world: { arena },
     arenaShift,
-    time,
     player,
   } = run;
+  const time = nightTime(run);
   const draw = random(run.seed + ':circuits:' + arenaShift.version);
   const wiring = random(run.seed + ':lamps:' + arenaShift.version);
   const [low, high] =

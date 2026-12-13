@@ -2,7 +2,8 @@ import { HANDS, slots, inHand, otherHand, isTool } from './body.js';
 import { ARENA_SIZES } from './difficulty.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 import { formatTime } from './records.js';
-import { GUNS, lightName, OPTICS } from './simulation.js';
+import { START_WAVES } from './progression.js';
+import { GUNS, initialLight, lightName, MAX_LENS_UPGRADES, OPTICS } from './simulation.js';
 
 // Canvas pixels are also the pointer hit coordinates. All pages use the same
 // physical panel, including when a setting changes or a submenu opens.
@@ -27,11 +28,16 @@ export function menuLayout(page, state) {
   };
   const title = text => label(text, 44, 56, 43);
   const note = text => label(text, 44, 553, 24, muted);
-  const level = s.startingLight, lens = OPTICS[level];
+  const testWave = s.startingWave > 1;
+  const level = initialLight(s.startingLight, s.startingWave), lens = OPTICS[level];
+  const waveButton = (x, w) => button('waves', 'Starting wave   /   ' + s.startingWave + '   ›', x, 23, w, 61,
+    testWave ? 'selected' : '');
   const lightChoices = y => {
-    label(lens.testDecay ? 'Test only · Unranked' : 'Starting light', 44, y + 16, 25, lens.testDecay ? red : paper, 260);
+    label(testWave ? 'Test light · 4+' : lens.testDecay ? 'Test only · Unranked' : 'Starting light',
+      44, y + 16, 25, testWave || lens.testDecay ? red : paper, 260);
     label(lens.wide + ' m wide  /  ' + lens.focus + ' m focus', 44, y + 48, 20, muted, 258);
-    OPTICS.forEach((_, i) => button('light:' + i, lightName(i), 316 + i * 112, y, 104, 65, level === i ? 'selected' : ''));
+    OPTICS.forEach((_, i) => button('light:' + i, lightName(i), 316 + i * 112, y, 104, 65,
+      testWave && i < MAX_LENS_UPGRADES ? 'disabled' : level === i ? 'selected' : ''));
   };
   const stats = () => label(formatTime(run.time) + '   /   Wave ' + run.wave.number + '   /   ' +
     run.player.kills + ' kills   /   ' + run.rules.name, 44, 155, 28, mint);
@@ -41,7 +47,8 @@ export function menuLayout(page, state) {
       label(versionLabel, 830, 64, 27, paper, 155, 'bold monospace');
       label('THE LAST NIGHT', 44, 157, 86, paper, 690, 'Anton, sans-serif');
       label(ARENA_SIZES[s.arenaSize].name + '    /    Flashlight ' + lightName(level), 48, 245, 29);
-      label('Search walls for switches. Hear digging? Move away.', 48, 290, 26, muted);
+      label(testWave ? 'Wave ' + s.startingWave + '   /   Full gear   /   Unranked test'
+        : 'Search walls for switches. Hear digging? Move away.', 48, 290, 26, testWave ? mint : muted);
       button('start', tracked ? 'Start run' : 'Connect both controllers', 44, 339, 490, 81, tracked ? 'primary' : 'disabled');
       button('exit', 'Exit VR', 550, 339, 250, 81);
       button('settings', 'Settings', 44, 435, 370, 76);
@@ -51,7 +58,7 @@ export function menuLayout(page, state) {
       break;
     case 'settings':
       title('Settings');
-      label('Light and size apply to new runs', 282, 54, 23, red, 480);
+      waveButton(316, 460);
       button('back', 'Done', 792, 23, 188, 61, 'primary');
       lightChoices(99);
       label('Arena size', 44, 209, 26);
@@ -66,6 +73,17 @@ export function menuLayout(page, state) {
       button('volume:-1', '−', 346, 503, 105, 65, s.volume <= 0 ? 'disabled' : '');
       button('volumeAt', '', 459, 503, 408, 65, 'slider');
       button('volume:1', '+', 875, 503, 105, 65, s.volume >= 1 ? 'disabled' : '');
+      break;
+    case 'waves':
+      title('Starting wave');
+      button('back', 'Back', 792, 23, 188, 61, 'primary');
+      label('Choose a wave for the next run. Wave 1 restores the normal start.', 44, 116, 26, muted);
+      START_WAVES.forEach((wave, i) => {
+        button('wave:' + wave, wave === 1 ? '1  /  Normal' : 'Wave ' + wave,
+          44 + i % 3 * 316, 158 + Math.floor(i / 3) * 97, 302, 84, wave === s.startingWave ? 'selected' : '');
+      });
+      label('Waves 5–40 are unranked tests.', 44, 493, 27, mint);
+      label('All five weapons, full ammo, armor and at least a Level 4 flashlight.', 44, 540, 24, paper);
       break;
     case 'paused':
       title('Paused');
@@ -150,9 +168,10 @@ export function menuLayout(page, state) {
       break;
     case 'results':
       title('Night over');
+      waveButton(520, 460);
       label(deathMessage, 44, 111, 26, muted);
       stats();
-      label('Started at ' + lightName(run.startingLight) + '   /   ' + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
+      label((run.startingWave > 1 ? 'From wave ' + run.startingWave + '   /   ' : '') + lightName(run.startingLight) + '   /   ' + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
       lightChoices(249);
       pair(351, ['start', tracked ? 'New run' : 'Connect both controllers', tracked ? 'primary' : 'disabled'],
         ['rematch', 'Same seed', tracked ? '' : 'disabled']);
