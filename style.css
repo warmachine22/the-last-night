@@ -301,7 +301,12 @@ body.viewing #shade {display:none}
 #viewer-stats dd {margin:6px 0 0;font:500 clamp(14px,1.27vw,20px) var(--mono);letter-spacing:-.04em}
 .viewer-playlist {display:grid;grid-template-columns:auto 1fr auto;gap:8px;margin:12px 0 9px}
 #viewer-clip {width:100%;min-width:0;background:#1b1d20;color:var(--ink);font:600 16px system-ui;text-align:center;border:1px solid #ffffff50;border-radius:2px;cursor:pointer}
-.viewer-playback {gap:10px;margin-bottom:4vh}
+.viewer-playback {gap:10px}
+.viewer-timeline {display:flex;align-items:center;gap:12px;margin:5px 0 2vh}
+#viewer #viewer-replay {padding:0;min-width:32px;background:none;border:none}
+#viewer #viewer-replay:hover {color:var(--tint)}
+#viewer-time {flex:1;min-width:0;width:auto;cursor:pointer;touch-action:none}
+#viewer-clock {font:12px var(--mono);color:#d8d5d0;white-space:nowrap}
 #viewer-play {flex:1;background:#d53026;border-color:#ed4938}
 #viewer-play:hover {background:#ef4537}
 #viewer-play svg {width:15px}
@@ -329,7 +334,7 @@ body.viewing #shade {display:none}
   #viewer-name {margin:8px 0}
   #viewer-stats {margin:12px 0 17px;padding:11px 0}
   .viewer-playlist {margin:8px 0}
-  .viewer-playback {margin-bottom:16px}
+  .viewer-timeline {margin:2px 0 9px}
   #viewer-outfits {margin-top:5px}
   #viewer-stage {padding:6px 3vw}
   #viewer header {gap:12px}

@@ -3,7 +3,7 @@ import { GAITS, SPRINTS, WALKS } from './gaits.js';
 import { CAST, OUTFITS, ROOMS, nextRoom, pressure } from './night.js';
 import {
   animatedAnchors, attackContact, attackDirection, burstPhase, BURST_BRAKE, BURST_LOAD, BURST_RUN,
-  enemyMotion, HIT_SEGMENTS, hitRadii, updateEnemyFooting,
+  enemyMotion, HIT_SEGMENTS, hitRadii, stumbleDuration, updateEnemyFooting,
 } from './enemy-motion.js';
 import { MAX_ACTIVE_ZOMBIES, syncActiveRoster } from './horde.js';
 import { ARENA_SHIFT_INTERVAL } from './arena.js';
@@ -11,7 +11,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.4.0';
+export const BUILD = '3.5.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -507,6 +507,7 @@ function eliminate(run, e, headshot) {
     headshot,
     diedAt: run.time,
     fallAge: 0,
+    footing: null, plantLocks: null,
     fallFrom: enemyMotion(e, ENEMIES[e.kind].windup),
   });
   if (run.corpses.length > 20) run.corpses.shift();
@@ -856,7 +857,7 @@ function attack(run, enemy, gap, dt) {
     enemy.attackWindup = shape.windup * (1.10 - .22 * pressure(run));
     enemy.attackAge = 0;
     enemy.windup = enemy.attackWindup;
-    enemy.moveSpeed = enemy.stride = 0;
+    enemy.moveSpeed = enemy.stride = enemy.turnRate = 0;
     enemy.footing = enemy.plantLocks = null;
     run.nextAttack = run.time + 0.33;
     enemyVoice(run, enemy, 'windup');
@@ -939,7 +940,7 @@ function navigate(run, e, tx, tz, dt, lamps) {
   const targetAngle = Math.atan2(vx, -vz), look = e.kind === 'brute' ? 3.2 : 5.2;
   const turnDelta = clamp(angleDelta(targetAngle, e.yaw), -dt * look, dt * look);
   e.yaw += turnDelta;
-  e.turnRate = turnDelta / dt;
+  e.turnRate += (turnDelta / dt - e.turnRate) * (1 - Math.exp(-dt*12));
 
   const burst = burstPhase(e, time), isBurst = burst === 'Sprint';
   const phase = e.gait;
@@ -979,14 +980,13 @@ function navigate(run, e, tx, tz, dt, lamps) {
   e.stuck = moved < 0.001 ? e.stuck + dt : Math.max(0, e.stuck - dt * 3);
   if (e.stuck > 0.85) { e.turnSide *= -1; e.stuck = 0; }
   if (moved > 0.012 && !burst && time > e.nextStumble) {
-    e.stumbleDuration = (e.kind === 'brute' ? 0.92 : e.kind === 'shrieker' ? 0.49 : 0.75) * (1.17 - 0.19 * e.pace);
+    e.stumbleDuration = stumbleDuration(e.kind) * (1.17 - 0.19 * e.pace);
     e.stumble = e.stumbleDuration;
     e.nextStumble = time + 3.7 + run.rng() * 6.5;
   }
   e.stride = moved / dt;
-  const sprintStride = GAITS[SPRINTS[e.appearance]]?.stride ?? 1.95 * cfg.height / ENEMIES.shambler.height;
   const running = isBurst || burst === 'Brake';
-  const stride = running ? sprintStride : walk.stride;
+  const stride = running ? GAITS[SPRINTS[e.appearance]].stride : walk.stride;
   e.gait += moved * Math.PI * 2 / stride;
   const landed = offset => Math.floor(phase/(2*Math.PI)+offset) !== Math.floor(e.gait/(2*Math.PI)+offset);
   const right = landed(running ? .5 : walk.offset);
@@ -1035,8 +1035,6 @@ function updateEnemies(run, dt, lamps) {
     Object.assign(e.previousTransform, { x: e.x, y: e.y, z: e.z, yaw: e.yaw });
     e.startAge += dt;
     e.hitAge += dt;
-    e.turnRate = 0;
-
     if (attack(run, e, gap, dt)) {
       if (run.status === 'dead') return;
       continue;

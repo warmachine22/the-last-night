@@ -1,7 +1,8 @@
 // Bake original single-draw skinned characters against the simulation bind poses.
 import * as T from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { ENEMY_RIGS } from '../src/enemy-rigs.js';
 import { CAST } from '../src/night.js';
 import { random } from '../src/world.js';
 
@@ -11,13 +12,12 @@ globalThis.FileReader = class {
     this.onloadend();
   }
 };
-const bind = JSON.parse(readFileSync('scripts/bind.json'));
 const V = (...args) => new T.Vector3(...args);
 const tau = Math.PI * 2;
 for (const [key, name] of Object.entries(CAST)) {
   const kind = key.split('-')[0],
     rng = random(name),
-    spec = bind[kind];
+    spec = ENEMY_RIGS[kind].spec;
   const bones = spec.map(([id, t, q]) => {
     const b = new T.Bone();
     b.name = id;
@@ -672,6 +672,47 @@ for (const [key, name] of Object.entries(CAST)) {
     for (let i = 0; i < 10; i++) {
       const a = (i * tau) / 10;
       feature(106 * Math.sin(a), 131 + 119 * Math.cos(a), 105 + 14 * Math.cos(a), 9, 9, 8, iron, 8);
+    }
+  }
+  // Distribute bends across the actual joint seams. The four slots are
+  // already present in the skinned vertex format, including on distant LODs.
+  const smooth = value => T.MathUtils.smoothstep(value, 0, 1);
+  const links = [];
+  function transfer(from, to, weight) {
+    const src = bones.indexOf(bone(from)), dst = bones.indexOf(bone(to));
+    links.push({ src, dst, weight });
+  }
+  transfer('Spine', 'Chest', (x, y) => smooth((y / k - 1.09) / .22));
+  transfer('Neck', 'Chest', (x, y) => .86 * smooth((1.46 - y / k) / .11));
+  for (const side of ['L', 'R']) {
+    const sign = side === 'L' ? -1 : 1;
+    const shoulder = world('Arm' + side), wrist = world('Hand' + side), foot = world('Foot' + side);
+    const elbow = world('Fore' + side), knee = world('Shin' + side);
+    transfer('Chest', 'Clavicle' + side, (x,y) =>
+      .78 * smooth((sign * x / w - .075) / .145) * smooth((y / k - 1.20) / .14));
+    transfer('Arm' + side, 'Clavicle' + side, (x,y) =>
+      smooth((y - shoulder.y + .14 * k) / (.21 * k)) * (.85 - .54 * smooth((sign * x / w - .19) / .12)));
+    transfer('Fore' + side, 'Arm' + side, (x,y) => .57 * smooth((y - elbow.y + .058 * k) / (.096 * k)));
+    transfer('Shin' + side, 'Thigh' + side, (x,y) => .62 * smooth((y - knee.y + .085 * k) / (.142 * k)));
+    transfer('Thigh' + side, 'Hips', (x,y) => .92 * smooth((y / k - .79) / .18));
+    transfer('Hand' + side, 'Fingers' + side, (x,y) => smooth(((wrist.y - y) / k - .078) / .053));
+    transfer('Foot' + side, 'Toe' + side, (x,y,z) => smooth(((z - foot.z) / k - .065) / .081));
+    if (veil || hush || porter) transfer('Hips','Thigh'+side, (x,y) =>
+      .63 * smooth((.87 - y/k) / .29) * smooth((sign*x + .108) / .216));
+  }
+  for (let i = 0; i < pos.length / 3; i++) {
+    const first = i * 4, end = first + 4;
+    for (const { src, dst, weight } of links) {
+      let a = first, b = first;
+      while (a < end && (joints[a] !== src || !weights[a])) a++;
+      if (a === end) continue;
+      const amount = weights[a] * weight(pos[3*i], pos[3*i+1], pos[3*i+2]);
+      if (amount < .001) continue;
+      while (b < end && weights[b] && joints[b] !== dst) b++;
+      if (b === end) continue;
+      joints[b] = dst;
+      weights[b] += amount;
+      weights[a] -= amount;
     }
   }
   const geo = new T.BufferGeometry();

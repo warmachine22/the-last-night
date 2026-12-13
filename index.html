@@ -190,6 +190,11 @@
             <button data-speed="1">1×</button>
           </div>
         </div>
+        <div class="viewer-timeline">
+          <button id="viewer-replay" aria-label="Replay animation" title="Replay animation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.4 10a8 8 0 1 1 0 5"/></svg></button>
+          <input type="range" id="viewer-time" aria-label="Animation position" title="Drag to pause and scrub. Use comma and period to step." min="0" max="1000" step="1" value="0">
+          <span id="viewer-clock"></span>
+        </div>
         <div class="viewer-line">
           <span>Outfit</span>
           <span id="outfit-name"></span>

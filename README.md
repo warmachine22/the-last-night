@@ -29,8 +29,10 @@ The top ten times per size are saved in that browser, with kills breaking ties. 
 
 Select **Zombie viewer** beside Settings to inspect all eight infected without starting a run. The viewer uses the in-game models, clothing palettes and pose system. It loops each action in place under steady light. Stats show base values. Actual movement and attack timing vary with the wave, room and individual zombie.
 
-- **On screen** use left and right to change zombies, up and down to cycle animations, or pick a move from the list. Drag to turn the model. Use Close-up, Pause and the playback speeds to study a motion. Esc returns to the menu.
-- **In standing VR** press B on the title screen to enter or leave. X changes zombies, A changes animations and Y changes outfits. Move the left stick horizontally for zombies or vertically for animations. The right stick rotates the model. The primary trigger pauses playback and the primary grip changes speed.
+- **On screen** use left and right to change zombies, up and down to cycle animations, or pick a move from the list. Drag to turn the model. Use Close-up, Pause and the playback speeds to study a motion. Drag the timeline to pause on a pose. Comma and period step backward and forward by 1/60 of a second. Replay restarts the action. Esc returns to the menu.
+- **In standing VR** press B on the title screen to enter or leave. X changes zombies, A changes animations and Y changes outfits. Move the left stick horizontally for zombies or vertically for animations. Move the right stick horizontally to rotate the model or vertically to scrub the animation. The primary trigger pauses playback and the primary grip changes speed.
+
+Each shrieker has a continuous run loop as well as the full burst with its warning and stop. Try **Veil → Run · Rush** for the run alone. For **Hit** and **Fall**, the direction names indicate where the impact came from.
 
 ## Standing Quest VR
 
@@ -89,7 +91,8 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 - `src/night.js` defines the six conditions, cast and time pressure. Gameplay and reinforcement rules live in `src/simulation.js`.
 - `src/arena.js` handles wall formation, connectivity, collision and navigation. `src/presentation.js` manages rendering, lighting, animation playback and level of detail.
-- `src/gaits.js` defines step timing and poses. `src/enemy-motion.js` compiles these into shared animation clips at load time. The renderer and collision checks sample the same poses.
+- `src/enemy-rigs.js` builds the 24-joint skeleton from `scripts/bind.json`. Rebuild the characters after changing the bind hierarchy or weights.
+- `src/gaits.js` defines the step cycles. `src/actions.js` defines strikes, reactions and falls. Both use the pose solver in `src/kinematics.js`. `src/enemy-motion.js` compiles the clips at load time. The viewer and simulation use the same poses, and nearby rendered characters interpolate between simulation frames.
 - The baked models and textures are checked in. Optional offline regeneration from the repository root uses `node scripts/cast.mjs` for characters and `node scripts/materials.mjs` for surface maps. The latter needs the ImageMagick `convert` executable. Neither script runs on Vercel.
 - Append `?perf` to the game URL to view headset frame rate, 95th-percentile frame time, missed frames and active enemy count. The readout appears between gameplay notices and updates about every five seconds.
 

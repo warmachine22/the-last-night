@@ -126,7 +126,7 @@ test('the seeded cast changes outfit and walk on repeats, with no back-to-back i
   assert.equal(walks.size, 11);
 });
 
-test('all thirteen custom cycles loop cleanly and keep planted feet still on the floor', () => {
+test('all fourteen locomotion cycles loop cleanly and keep planted feet still on the floor', () => {
   for (const [appearance, styles] of Object.entries(WALKS)) {
     const kind = appearance.split('-')[0];
     for (const walk of [...styles, SPRINTS[appearance]].filter(Boolean)) {

@@ -798,9 +798,9 @@ export function createPresentation(scene, art, layouts) {
     const currentPose = solvedEnemyPose({ kind, gait: 0 }, ENEMIES[kind].windup);
     const bones = currentPose.rig.bones.map(name => character.getObjectByName(name));
     const headBones = currentPose.rig.bones.flatMap((name, i) => name === 'Head' || name === 'Jaw' ? [i] : []);
-    const targets = bones.map(() => ({ position: new THREE.Vector3(), rotation: new THREE.Quaternion() }));
+    const poseBuffer = () => bones.map(() => ({ position: new THREE.Vector3(), rotation: new THREE.Quaternion() }));
     const mesh=character.getObjectByProperty('isSkinnedMesh',true);
-    return { root, character, mesh, shadow, bones, headBones, headPopped:false, targets, model };
+    return { root, character, mesh, shadow, bones, headBones, headPopped:false, targets:poseBuffer(), previous:poseBuffer(), model };
   }
 
   function releaseEnemy(v) {
@@ -815,7 +815,7 @@ export function createPresentation(scene, art, layouts) {
     pool[v.model].push(v);
   }
 
-  function updateEnemies(run, dt, aimedIds, aims, alpha, frozen) {
+  function updateEnemies(run, dt, aimedIds, aims, alpha = 1, frozen) {
     tick++;
     let casterSet=false;
     const desired = new Set();
@@ -826,13 +826,16 @@ export function createPresentation(scene, art, layouts) {
       let v = enemyMeshes.get(e.id);
       if (!v) { v = borrowEnemy(e.kind, e.appearance ?? e.kind); enemyMeshes.set(e.id, v); }
       const d = distance(e, run.player), dead = e.diedAt !== undefined;
-      v.root.rotation.y = -interpolateEnemyTransform(e, alpha, v.root.position);
+      // The last live transform stays fixed as the collapse moves the hips.
+      v.root.rotation.y = -interpolateEnemyTransform(e, dead ? 1 : alpha, v.root.position);
 
       const cutoff = 5 + 2 * quality;
       const [near,far] = art[v.model].wardrobe[e.outfit ?? 0];
       if (d > cutoff + 1) v.mesh.geometry = far;
       else if (d < cutoff || !v.poseSignature) v.mesh.geometry = near;
-      v.shadow.visible = !dead && d < 14;
+      v.shadow.visible = d < 14;
+      const fallen = dead ? clamp((run.time-e.diedAt)/.86,0,1) : 0;
+      v.shadow.scale.setScalar(1+.62*fallen);
       const caster = quality > 1 && !dead && d < 7 && !casterSet && lamp.intensity > 0 &&
         (e.x - lamp.position.x) * (lamp.target.position.x - lamp.position.x) +
         (e.z - lamp.position.z) * (lamp.target.position.z - lamp.position.z) > 0;
@@ -847,7 +850,6 @@ export function createPresentation(scene, art, layouts) {
           (e.x - origin.x) * ray.x + (e.z - origin.z) * ray.z >= 0 &&
           Math.abs((e.x - origin.x) * ray.z - (e.z - origin.z) * ray.x) <= 1 + d * gun.spread));
       if (dead) {
-        e.fallAge = Math.min(1.5, run.time - e.diedAt);
         v.character.position.y = -clamp((run.time - e.diedAt - 7) * 0.3, 0, 0.34);
         if (e.headshot && !v.headPopped) {
           for (const hi of v.headBones) v.bones[hi]?.scale.setScalar(0.001);
@@ -857,17 +859,30 @@ export function createPresentation(scene, art, layouts) {
       if (sample) {
         const { joints, signature } = solvedEnemyPose(e, ENEMIES[e.kind].windup);
         if (v.poseSignature !== signature) {
+          // Keep both simulation poses so the limbs and the world position
+          // interpolate on the same clock, even at 72, 90 or 120 Hz.
+          [v.previous, v.targets] = [v.targets, v.previous];
           v.poseSignature = signature;
           for (const [i, target] of v.targets.entries()) {
             target.position.copy(joints[i].position);
             target.rotation.copy(joints[i].rotation);
+            if (initial) {
+              v.previous[i].position.copy(target.position);
+              v.previous[i].rotation.copy(target.rotation);
+            }
           }
         }
       }
-      const blend = frozen || initial ? 1 : 1 - Math.exp(-dt / (STEP * (skip > 1 ? 1.45 : 0.66)));
-      for (const [i, bone] of v.bones.entries()) {
-        bone.position.lerp(v.targets[i].position, blend);
-        bone.quaternion.slerp(v.targets[i].rotation, blend);
+      const blend = frozen || initial ? 1 : skip===1 ? alpha : 1-Math.exp(-dt/(STEP*1.45));
+      for (let i=0; i<v.bones.length; i++) {
+        const bone = v.bones[i], from = v.previous[i], to = v.targets[i];
+        if (skip===1) {
+          bone.position.lerpVectors(from.position,to.position,blend);
+          bone.quaternion.slerpQuaternions(from.rotation,to.rotation,blend);
+        } else {
+          bone.position.lerp(to.position,blend);
+          bone.quaternion.slerp(to.rotation,blend);
+        }
       }
       // Three r162 stamps shadow skeletons with the next frame number. A pooled
       // actor leaving that pass needs its new pose uploaded immediately.

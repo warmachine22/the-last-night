@@ -1,5 +1,5 @@
 import { OUTFITS } from './night.js';
-import { specimens } from './specimens.js';
+import { previewDuration, specimens } from './specimens.js';
 import { createViewerStage } from './viewer-stage.js';
 
 const $ = id => document.getElementById(id);
@@ -45,13 +45,15 @@ function drawCard(map, specimen, index, clip, outfit, paused, speed) {
   line(693, 'X   Next zombie       A   Next animation', '31px monospace');
   line(742, 'Y   Outfit            B   Main menu', '31px monospace');
   line(791, 'Trigger   Play / pause    Grip   Speed', '30px monospace');
-  line(840, 'Left stick   Browse    Right   Rotate', '30px monospace');
+  line(840, 'L  Browse    R  Rotate / scrub time', '30px monospace');
   map.needsUpdate = true;
 }
 
 export function createViewer(art, close) {
   const dropdown = $('viewer-clip');
   const drag = $('viewer-drag');
+  const timeline = $('viewer-time');
+  let duration;
   const speeds = [...document.querySelectorAll('[data-speed]')];
   let stage, panel, specimen, index, clip, outfit, time, paused, speed, angle, zoom, stickHeld, dirty;
   const swatches = OUTFITS.map(([fabric], i) => {
@@ -89,9 +91,10 @@ export function createViewer(art, close) {
     resize();
   }
 
-  function animation(number) {
+  function animation(number, progress = 0) {
     clip = (number + specimen.clips.length) % specimen.clips.length;
-    time = 0;
+    duration = previewDuration(specimen, specimen.clips[clip][0]);
+    time = duration * progress;
     refresh();
   }
 
@@ -117,7 +120,8 @@ export function createViewer(art, close) {
       dropdown.replaceChildren(...specimen.clips.map(([id, label]) => new Option(label, id)));
     }
     // Keep comparable actions selected when stepping through the cast.
-    animation(walking ? 0 : Math.max(0, specimen.clips.findIndex(([id]) => id === current)));
+    const match = walking ? 0 : specimen.clips.findIndex(([id]) => id === current);
+    animation(Math.max(0,match), paused && match >= 0 ? (time % duration)/duration : 0);
   }
 
   function open(sample) {
@@ -136,6 +140,15 @@ export function createViewer(art, close) {
   }
 
   function toggle() { paused = !paused; refresh(); }
+  function seek(at) {
+    // Preserve the current stride and secondary motion on later loops.
+    const start = time - time % duration;
+    time = start + Math.max(0, Math.min(at, duration-.0001));
+    if (!paused) toggle();
+    dirty = true;
+  }
+  timeline.oninput = () => seek(duration * timeline.valueAsNumber / 1000);
+  $('viewer-replay').onclick = () => { time = 0; paused = false; refresh(); };
   $('viewer-exit').onclick = close;
   $('viewer-prev').onclick = () => select(index - 1);
   $('viewer-next').onclick = () => select(index + 1);
@@ -162,8 +175,11 @@ export function createViewer(art, close) {
 
   function keydown(e) {
     if (e.code === 'Escape') return close();
-    if (e.target === dropdown) return;
+    if (e.target === dropdown && !['Comma','Period'].includes(e.code)) return;
+    if (e.target === timeline && e.code.startsWith('Arrow')) return;
     switch (e.code) {
+      case 'Comma': seek(time % duration - 1/60); break;
+      case 'Period': seek(time % duration + 1/60); break;
       case 'ArrowLeft': select(index - 1); break;
       case 'ArrowRight': select(index + 1); break;
       case 'ArrowUp': animation(clip - 1); break;
@@ -181,8 +197,9 @@ export function createViewer(art, close) {
     if (sample.pause) { outfit = (outfit + 1) % OUTFITS.length; refresh(); }
     if (sample.fire) toggle();
     if (sample.interact) { speed = speed === 1 ? .5 : speed === .5 ? .25 : 1; refresh(); }
-    const { lx, ly, rx } = sample;
-    if (Math.abs(rx) > .17) angle += rx * dt * 2.6;
+    const { lx, ly, rx, ry } = sample;
+    if (Math.abs(rx) > .17 && Math.abs(rx) >= Math.abs(ry)) angle += rx * dt * 2.6;
+    else if (Math.abs(ry) > .46) seek(time % duration - ry * dt * duration * .48);
     const amount = Math.max(Math.abs(lx), Math.abs(ly));
     if (!stickHeld && amount > .67) {
       if (Math.abs(lx) > Math.abs(ly)) select(index + Math.sign(lx));
@@ -196,6 +213,11 @@ export function createViewer(art, close) {
     if (paused && !panel && !dirty) return;
     dirty = false;
     if (!paused) time += dt * speed;
+    if (!panel) {
+      const clock = time % duration;
+      timeline.value = Math.round(clock / duration * 1000);
+      $('viewer-clock').textContent = clock.toFixed(2) + ' / ' + duration.toFixed(2) + ' s';
+    }
     stage.draw(renderer, specimen, specimen.clips[clip][0], time, angle);
   }
 
