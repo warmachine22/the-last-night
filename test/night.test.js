@@ -168,7 +168,7 @@ test('Quest controls keep A/B/X/Y fixed while swapping the hand tools', () => {
     const keys = questButtons(pad(0, 4, 5), pad(5), left);
     assert.ok(keys.pause && keys.cycleWeapon && keys.reload);
     assert.equal(keys.fire, !left);
-    assert.equal(keys.toggleLight, left);
+    assert.equal(keys.toggleBeam, left);
     assert.equal(questButtons(pad(), pad(4), left).lampButton, true);
   }
 });
@@ -191,6 +191,21 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     assert.ok(!Object.hasOwn(prefs, 'seated'));
     assert.equal(Object.hasOwn(prefs, 'startingLight'), false);
     assert.equal(prefs.startingWave, 1);
+    assert.equal(prefs.startingPower, 2);
+    for (const bad of [0, -1, 7, 2.5, null, '4']) {
+      saveSettings({ ...prefs, startingPower: bad });
+      assert.equal(loadSettings().startingPower, 2);
+      assert.equal(createRun('invalid', { startingPower: bad }).startingPower, 2);
+    }
+    for (let startingPower = 1; startingPower <= 6; startingPower++) {
+      saveSettings({ ...prefs, startingPower });
+      assert.equal(loadSettings().startingPower, startingPower);
+      if (startingPower > 4) {
+        const run = createRun('power-test', { startingPower });
+        assert.equal(recordRun(run, 'high-power', 'TST').testing, true);
+        assert.ok(!listScores().some(row => row.id === 'high-power'));
+      }
+    }
     for (const bad of [-1, 0, 4, 16, 45, '40', null]) {
       saveSettings({ ...prefs, startingWave: bad });
       assert.equal(loadSettings().startingWave, 1);
@@ -222,6 +237,7 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     );
     assert.equal(listScores('compact').length, 0);
     assert.equal(Object.hasOwn(listScores()[0], 'startingLight'), false);
+    assert.equal(listScores()[0].startingPower, 2);
     assert.match(values.get('thelastnight.scores.v1'), /archived/);
   } finally {
     if (old) Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: old });

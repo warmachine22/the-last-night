@@ -1,4 +1,4 @@
-import { BEAM, CELL_LIMIT, lampPower, stepBattery } from './flashlight.js';
+import { CELL_LIMIT, lampPower, powerProfile, stepBattery } from './flashlight.js';
 import { HANDS, handleSlot, inHand, isTool, lightHand } from './body.js';
 import { newGroundWatch, placeSwitches, stepGround, stepCircuits } from './encounters.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
@@ -18,7 +18,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '4.2.0';
+export const BUILD = '4.3.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -111,7 +111,7 @@ export function waveProfile(waveNumber = 1) {
 }
 
 export function activeBeams(run) {
-  return run.player.flashlight ? [run.beam].filter(Boolean) : [];
+  return run.beam ? [run.beam] : [];
 }
 
 export function resolvedBeam(world, lamp, head) {
@@ -126,11 +126,11 @@ export function resolvedBeam(world, lamp, head) {
 
 export function resolvePlayerBeam(run, lamp, head, reduced = false) {
   const p = run.player;
-  if (!p.flashlight || !lamp || (run.status === 'playing' && p.body && !lightHand(p.body))) return null;
+  if (!lamp || (run.status === 'playing' && p.body && !lightHand(p.body))) return null;
   const power = lampPower(p.battery, run.time, reduced);
   if (!power) return null;
   const cast = resolvedBeam(run.world, lamp, head);
-  return cast ? { ...cast, ...BEAM, power } : null;
+  return cast ? { ...cast, ...powerProfile(run.startingPower)[p.beamMode], power } : null;
 }
 
 export function inBeam(world, beam, at) {
@@ -350,7 +350,7 @@ function spawnWaveRewards(run, clearedWave) {
   }
 }
 
-export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingWave = 1 } = {}) {
+export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingWave = 1, startingPower } = {}) {
   startingWave = startingWaveNumber(startingWave);
   const startOffset = waveOffset(startingWave);
   const key = arenaSizeKey(arenaSize);
@@ -372,7 +372,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     mode: 'arena',
     difficulty: key,
     arenaSize: key,
-    startingWave, startOffset,
+    startingWave, startOffset, startingPower: powerProfile(startingPower).level,
     rules,
     world,
     populate,
@@ -398,7 +398,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
       protection: 0,
       cooldown: 0,
       reload: null,
-      flashlight: true,
+      beamMode: 'wide',
       battery: 1,
       upgrades,
       kills: 0,
@@ -1080,9 +1080,10 @@ function updateEnemies(run, dt, lamps) {
 }
 
 export function inspectFlashlights(run, input) {
-  if (!input.toggleLight) return;
-  run.player.flashlight = !run.player.flashlight;
-  emit(run, 'light', { on: run.player.flashlight });
+  if (!input.toggleBeam) return;
+  const p = run.player;
+  p.beamMode = p.beamMode === 'wide' ? 'focus' : 'wide';
+  emit(run, 'light', { mode: p.beamMode });
 }
 
 function cellSite(world, player, sites) {

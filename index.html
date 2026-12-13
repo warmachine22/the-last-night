@@ -57,7 +57,7 @@
         <div><h3>Quest VR · Standing</h3><dl>
           <dt>Menus</dt><dd>Point with either controller and squeeze its trigger to select.</dd>
           <dt>Zombie viewer</dt><dd>At the title, B opens the viewer and B returns.</dd>
-          <dt>Settings</dt><dd>Select Settings at the title or while paused. Starting wave and arena size apply to new runs.</dd>
+          <dt>Settings</dt><dd>Select Settings at the title or while paused. Wave, flashlight power and arena size apply to new runs.</dd>
           <dt>Move / Snap turn</dt><dd>Left stick / right stick</dd>
           <dt>Wall lights</dt><dd>Point at AUX LIGHT up close and squeeze either trigger.</dd>
           <dt>Digging</dt><dd>Use the left stick to leave the area within 25 seconds.</dd>
@@ -65,7 +65,7 @@
           <dt>Hands</dt><dd>Each trigger uses that hand’s item. Tap grip at a body slot to draw or stow.</dd>
           <dt>Hips</dt><dd>Left flare gun, right pistol</dd>
           <dt>Shoulders</dt><dd>Left shotgun, right carbine. SMG on chest.</dd>
-          <dt>Flashlight</dt><dd>X toggles power. Shake the controller carrying the light, handheld or clipped. The wrist bar shows charge.</dd>
+          <dt>Flashlight</dt><dd>Press X or the handheld light’s trigger to switch between wide and focused beams. Shake the controller carrying the light, handheld or clipped. The wrist bar shows charge.</dd>
           <dt>Clip light</dt><dd>Press B to attach it to the item in your other hand or return it to a free hand. You can also bring your hands close and tap grip.</dd>
           <dt>Reload</dt><dd>Press A with either or both hands occupied.</dd>
           <dt>Collect gear</dt><dd>Grip with a free hand near the item. Walk over supplies.</dd>
@@ -81,7 +81,7 @@
           <dt>Digging</dt><dd>Use WASD to leave the area within 25 seconds.</dd>
           <dt>Move quietly</dt><dd>Hold Shift</dd>
           <dt>Fire / Reload</dt><dd>Click or Space / R</dd>
-          <dt>Flashlight</dt><dd>F toggles power. Tap Q repeatedly to shake and recharge.</dd>
+          <dt>Flashlight</dt><dd>F switches between wide and focused beams. Tap Q repeatedly to shake and recharge.</dd>
           <dt>Equip / Switch</dt><dd>E / wheel or Tab</dd>
           <dt>Quick slots</dt><dd>1–5 in pickup order</dd>
           <dt>Survival Kit</dt><dd>M or I</dd>
@@ -90,7 +90,7 @@
         <div><h3>Touch</h3><dl>
           <dt>Move / Look</dt><dd>Left stick / drag right side</dd>
           <dt>Fire / Reload / Equip</dt><dd>On-screen buttons</dd>
-          <dt>Light / Shake / Kit</dt><dd>Tap Shake repeatedly to recharge</dd>
+          <dt>Beam / Shake / Kit</dt><dd>Tap Beam to switch between wide and focused. Tap Shake repeatedly to recharge.</dd>
         </dl></div>
       </div>
       <button data-back>Back</button>
@@ -117,9 +117,14 @@
         <div id="wave-levels" class="start-choices"></div>
         <p id="wave-hint" aria-live="polite"></p>
       </fieldset>
+      <fieldset class="run-option" aria-describedby="power-hint">
+        <legend>Starting flashlight power <small id="default-power"></small></legend>
+        <div id="power-levels" class="start-choices"></div>
+        <p id="power-hint" aria-live="polite"></p>
+      </fieldset>
       <div class="preferences">
         <label><span>Start left-handed<small>Weapon in the left hand</small></span><input type="checkbox" data-setting="leftHanded"></label>
-        <label id="wrist-option" hidden><span>VR wrist display<small>Time, ammo, countdown and flashlight charge</small></span><input type="checkbox" data-setting="wristDisplay"></label>
+        <label id="wrist-option" hidden><span>VR wrist display<small>Time, ammo, countdown, beam and charge</small></span><input type="checkbox" data-setting="wristDisplay"></label>
         <label><span>Reduced flashes<small>Stop ceiling flicker and dim effects</small></span><input type="checkbox" data-setting="reducedFlashes"></label>
         <label><span>Brighter night<small>Lift shadows and see farther through fog</small></span><input type="checkbox" data-setting="visibility"></label>
         <label><span>Laser dot<small>Show a color-coded aiming point</small></span><input type="checkbox" data-setting="laserDot"></label>
@@ -217,7 +222,7 @@
       <div class="hud-right"><small id="weapon-name">SERVICE PISTOL</small><strong id="rounds">12 <em>/ 20</em></strong></div>
     </div>
     <div class="hud-bottom">
-      <div id="light-meter"><small id="light-text">LIGHT 100%</small><div class="battery-track"><i id="charge"></i></div></div>
+      <div id="light-meter"><small id="light-text">WIDE 100%</small><div class="battery-track"><i id="charge"></i></div></div>
       <div class="hud-right"><small>ARMOR</small><strong class="pips" id="armor" aria-label="No armor">◇</strong></div>
     </div>
     <div id="slots" hidden></div>
@@ -237,7 +242,7 @@
     <div id="look-pad"></div>
     <div id="stick" aria-label="Move"><i></i></div>
     <div class="touch-utilities">
-      <button id="touch-cycle" data-touch="cycleWeapon" disabled>Cycle</button><button id="touch-light" data-touch="toggleLight">Light</button><button id="touch-shake" data-touch="shake">Shake</button><button id="touch-map" data-touch="openMap">Kit</button><button data-touch="pause">Pause</button>
+      <button id="touch-cycle" data-touch="cycleWeapon" disabled>Cycle</button><button id="touch-light" data-touch="toggleBeam">Beam</button><button id="touch-shake" data-touch="shake">Shake</button><button id="touch-map" data-touch="openMap">Kit</button><button data-touch="pause">Pause</button>
     </div>
     <div class="touch-main">
       <button id="touch-interact" data-touch="interact">Equip</button><button data-touch="reload">Reload</button><button id="touch-fire">Fire</button>
@@ -282,6 +287,7 @@
       <label class="result-initials">Score initials <input id="result-initials" maxlength="3" autocomplete="off" spellcheck="false"></label>
       <p id="result-storage" class="note" role="status"></p>
       <label class="difficulty next-wave">Next run wave <select id="next-wave"></select></label>
+      <label class="difficulty next-wave">Flashlight power <select id="next-power"></select></label>
       <div class="actions">
         <button class="primary" id="restart">New run</button><button id="rematch">Same seed</button>
         <button id="look-around">Look around</button><button id="result-home">Main menu</button>

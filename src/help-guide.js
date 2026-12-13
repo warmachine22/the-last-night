@@ -40,7 +40,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Stay oriented',
-      '<p>Use short, repeated shakes of the controller carrying your flashlight, even when it is clipped to a held item. Press X to switch power or B to clip and unclip. On PC tap Q repeatedly to charge and F for power. On touch screens tap Shake. The light flickers when charge runs low. Battery cells add a little runtime. Flares stick to walls and ceilings. Look for red flare packs on the floor.</p>',
+      '<p>Use short, repeated shakes of the controller carrying your flashlight, even when it is clipped to a held item. Press X or the handheld light’s trigger to switch between wide and focused beams. B clips or unclips the light. On PC use F for the beam and tap Q to charge. On touch screens use Beam and Shake. Choose starting power in Settings before a run. Levels 5 and 6 are unranked tests. The light flickers when charge runs low. Battery cells add a little runtime. Flares stick to walls and ceilings. Look for red flare packs on the floor.</p>',
     ),
   ].join('');
 }

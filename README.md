@@ -65,9 +65,22 @@ The Buried is a floor hazard separate from the wave. Preview the animation under
 
 ### Flashlight and flares
 
-The flashlight has one fixed beam. Its central spot fades to a softer edge and cuts off at 5.8 m. The wrist bar on Quest and the percentage on screen show the remaining charge. A full battery lasts 26 seconds. The light weakens and flickers below 20%. **Reduced flashes** keeps the gradual dimming and removes the flicker.
+Each run starts with a wide beam. Press **X** on Quest or squeeze the handheld light's trigger to switch between wide and focused beams. On PC press **F**, or tap **Beam** on touch screens. There is no manual off position. The focused beam lights a narrower area farther away.
 
-Make a few short back-and-forth shakes with the controller carrying the light. When clipped, shake the controller holding the item it’s attached to. On PC tap **Q** repeatedly, or tap **Shake** on touch screens. Each registered stroke restores about 2.6 seconds. The lamp can recharge while switched off. A stowed light stays dark and holds its charge until drawn.
+Choose **Settings → Flashlight power** on Quest or **Starting flashlight power** on PC. The selection is saved on this browser and takes effect on the next run. Change it on the results screen and choose **Same seed** for a comparison. Level 1 matches the previous wide beam. Level 2 is the new default. These are the maximum ranges. Fog and cover shorten visibility.
+
+| Power | Wide | Focus |
+| --- | --- | --- |
+| 1 | 5.8 m | 7.8 m |
+| 2 (default) | 6.8 m | 9.2 m |
+| 3 | 7.8 m | 10.6 m |
+| 4 | 9 m | 12.3 m |
+| 5 (unranked test) | 11.5 m | 15.5 m |
+| 6 (unranked test) | 15 m | 20 m |
+
+Both beams use the same charge at every power level. The wrist bar on Quest and the percentage on screen show the remaining charge. A full battery lasts 26 seconds. The light weakens and flickers below 20%. **Reduced flashes** keeps the gradual dimming and removes the flicker.
+
+Make a few short back-and-forth shakes with the controller carrying the light. When clipped, shake the controller holding the item it’s attached to. On PC tap **Q** repeatedly, or tap **Shake** on touch screens. Each registered stroke restores about 2.6 seconds. If the battery runs flat, shake to restore the current beam. A stowed light stays dark and holds its charge until drawn.
 
 Look for blue battery cells on the floor. The first timed supply arrives at 34 seconds, and a second upgrade becomes available after 2 minutes 30 seconds. Each cell adds three seconds to a full charge, up to 32 seconds. Picking up a cell preserves the current charge percentage. Reach and brightness stay the same.
 
@@ -94,7 +107,7 @@ Each shrieker has a continuous run loop as well as the full burst with its warni
 
 Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
 
-Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a wave or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting wave and arena size apply to new runs only.
+Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a wave or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting wave, flashlight power and arena size apply to new runs only.
 
 | In the headset | Control |
 | --- | --- |
@@ -107,7 +120,7 @@ Point with either controller and press its trigger to select a highlighted butto
 | Collect equipment | Tap grip with an empty hand near the item |
 | Charge light | Shake whichever controller carries the handheld or clipped light |
 | Attach or detach flashlight | Press B. Alternatively, bring your hands close and tap grip on the flashlight hand to attach, or the empty hand to detach |
-| Light power | Press X, or use the trigger on a handheld light |
+| Wide / focus | Press X or use the trigger on a handheld light |
 | Reload | Press A even with both hands occupied. One press reloads the held items that need it in sequence. |
 | Manage equipment while paused | Select Body slots |
 | Pause or resume | Y |
@@ -118,7 +131,7 @@ Point with either controller and press its trigger to select a highlighted butto
 
 The right hip holds the pistol, the left hip the flare gun, and the chest the SMG. The left shoulder holds the shotgun and the right shoulder the carbine once found. Reach near the front of the shoulder for tracking. A short vibration marks each active slot. Either hand can draw an item. A mounted light goes dark when its item is stowed. Draw it again to recover the light. VR never reloads automatically. Stowing the item being reloaded interrupts its reload.
 
-Use the wrist opposite your starting hand to check elapsed time, wave, countdown and supplies. When both hands hold weapons the wrist shows left and right counts. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
+Use the wrist opposite your starting hand to check elapsed time, wave, countdown, supplies, beam mode, power and charge. When both hands hold weapons the wrist shows left and right counts. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
 
 ## PC
 
@@ -129,7 +142,7 @@ Choose **Play on PC**. The same arena, shift timer, enemies, loot, difficulty an
 | Move and look | WASD and mouse |
 | Walk slowly | Hold Shift |
 | Focus the view | Hold right mouse |
-| Flashlight | F toggles power. Tap Q repeatedly to charge. |
+| Flashlight | F switches between wide and focused beams. Tap Q repeatedly to charge. |
 | Pick up gear | E |
 | Cycle equipment | Mouse wheel in either direction, or Tab |
 | Choose a slot | 1–5, in pickup order |
@@ -171,6 +184,6 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 4. Check that tracking loss or an interrupted session pauses play. Finish a run, inspect the scene, replay the seed and verify that the best time persists after a page reload.
 5. In a PC browser with WebXR available, pause, switch to VR, resume, then exit VR. Check position, heading, inventory and timer after each switch. Check mouse capture, field of view and quick slots after returning to PC.
 6. Swap hands via the slots and check each shoulder while looking forward. Repeat after a snap turn. Verify the light goes dark with its stowed item and comes back when drawn. Confirm two occupied hands allow reloading and prevent collecting extra equipment. Check both triggers together and after tracking returns.
-7. Compare the same floor item with the beam on, off and behind cover. Confirm there is no supply alert or proximity prompt.
+7. Compare the same floor item with wide and focused beams, behind cover and with an empty battery. Confirm there is no supply alert or proximity prompt.
 8. Drain the light, then recharge with short shakes in each hand and while clipped. Check that normal walking and head turns leave the charge alone. Repeat with Reduced flashes.
 9. Check flare placement on the ceiling and a raised wall, then watch the wall lower during a shift.

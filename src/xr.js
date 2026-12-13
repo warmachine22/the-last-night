@@ -21,7 +21,7 @@ export function questButtons(right, left, leftHanded) {
   return {
     fire: button(weapon, 0), interact: button(weapon, 1),
     reload: button(right, 4), cycleWeapon: button(right, 5),
-    toggleLight: button(light, 0),
+    toggleBeam: button(light, 0),
     lampButton: button(left, 4),
     pause: button(left, 5),
     menuDifficulty: button(left, 4),
@@ -131,7 +131,7 @@ export function createXR(renderer, scene, rig) {
     const rounds = p.reload ? 'RELOADING' : dual ? 'L' + p.magazines[p.body.left] + ' R' + p.magazines[p.body.right]
       : p.body && !HANDS.some(h => isTool(p.body[h])) ? 'FREE' : p.ammo + ' / ' + p.equippedReserve;
     const charge = Math.ceil(p.battery * 100);
-    const key = [time, run.wave.number, counter, rounds, p.armor, charge, p.flashlight].join('|');
+    const key = [time, run.wave.number, counter, rounds, p.armor, charge, p.beamMode, run.startingPower].join('|');
     if (lastReading === key) return;
     lastReading = key;
     dial.fillStyle = '#0a0d0f';
@@ -139,20 +139,22 @@ export function createXR(renderer, scene, rig) {
     dial.fillStyle = wait <= 3 ? '#ff5437' : '#93d4cd';
     dial.fillRect(0, 0, 6, 144);
     dial.font = 'bold 31px monospace';
-    dial.fillText(counter, 195, 116, 180);
+    dial.fillText(counter, 195, 93, 180);
     dial.fillStyle = '#eedcc9';
     dial.font = 'bold 49px monospace';
-    dial.fillText(time, 18, 60, 161);
+    dial.fillText(time, 18, 51, 161);
     dial.font = 'bold 33px monospace';
-    dial.fillText('WAVE ' + run.wave.number, 195, 56, 169);
+    dial.fillText('WAVE ' + run.wave.number, 195, 48, 147);
     dial.font = 'bold 30px monospace';
-    dial.fillText(rounds, 18, 115, 159);
+    dial.fillText(rounds, 18, 93, 159);
     dial.fillStyle = p.armor ? '#96e3ff' : '#483d3a';
-    dial.fillRect(352, 28, 13, 32);
+    dial.fillRect(352, 19, 13, 32);
     dial.fillStyle = charge <= LOW_CHARGE * 100 ? '#733621' : '#344146';
-    dial.fillRect(18, 126, 346, 11);
-    dial.fillStyle = charge <= LOW_CHARGE * 100 ? '#ff754d' : p.flashlight ? '#8fe0ca' : '#7f9098';
-    dial.fillRect(18, 126, 3.46 * charge, 11);
+    dial.fillRect(134, 112, 230, 15);
+    dial.fillStyle = charge <= LOW_CHARGE * 100 ? '#ff754d' : p.beamMode === 'focus' ? '#9bcaff' : '#8fe0ca';
+    dial.fillRect(134, 112, 2.3 * charge, 15);
+    dial.font = 'bold 25px monospace';
+    dial.fillText(p.beamMode.toUpperCase() + ' ' + run.startingPower, 18, 129, 106);
     dialTexture.needsUpdate = true;
   }
 
@@ -288,7 +290,7 @@ export function createXR(renderer, scene, rig) {
     }
     if (phase === 'playing') {
       if (pointers[settings.leftHanded ? 1 : 0].consumed) gp.fire = false;
-      if (pointers[settings.leftHanded ? 0 : 1].consumed) gp.toggleLight = false;
+      if (pointers[settings.leftHanded ? 0 : 1].consumed) gp.toggleBeam = false;
     }
     // Press edges belong to a physical hand and its current item. A
     // controller returning already squeezed must be released first.

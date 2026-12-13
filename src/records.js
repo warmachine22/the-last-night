@@ -1,3 +1,4 @@
+import { DEFAULT_POWER, powerProfile } from './flashlight.js';
 import { BUILD } from './simulation.js';
 import { startingWaveNumber } from './progression.js';
 import { gunAngle } from './held-tools.js';
@@ -20,6 +21,7 @@ const defaults = {
   gunYaw: 0,
   arenaSize: 'grand',
   startingWave: 1,
+  startingPower: DEFAULT_POWER,
 };
 let fallbackScores = [];
 
@@ -59,6 +61,7 @@ export function loadSettings() {
   settings.sensitivity = Math.max(0.25, Math.min(3, settings.sensitivity));
   settings.fov = Math.round(Math.max(60, Math.min(85, settings.fov)));
   settings.startingWave = startingWaveNumber(settings.startingWave);
+  settings.startingPower = powerProfile(settings.startingPower).level;
   settings.volume = Math.max(0, Math.min(1, settings.volume));
   settings.initials = initials(settings.initials);
   settings.gunPitch = gunAngle(settings.gunPitch);
@@ -118,7 +121,7 @@ function compare(a, b) {
 }
 
 export function recordRun(run, id, label) {
-  if (run.startingWave > 1) return { testing: true, saved: false, place: 0 };
+  if (run.startingWave > 1 || powerProfile(run.startingPower).testing) return { testing: true, saved: false, place: 0 };
   const bucket = bucketKey(run.arenaSize);
   const entry = {
     id,
@@ -129,6 +132,7 @@ export function recordRun(run, id, label) {
     wave: run.wave.number,
     shifts: run.arenaShift.version,
     seed: run.seed,
+    startingPower: run.startingPower,
     version: BUILD,
     difficulty: bucket,
   };

@@ -11,7 +11,7 @@ import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-
 import { DIG_TIME } from './encounters.js';
 import { encounterArt } from './encounter-art.js';
 import { CAST, ceilingPower, nightTime, OUTFITS } from './night.js';
-import { BEAM } from './flashlight.js';
+import { powerProfile } from './flashlight.js';
 import { beamAir, beamTexture } from './night-lighting.js';
 
 const textures = new THREE.TextureLoader();
@@ -54,13 +54,14 @@ const enemyModels = Object.keys(CAST);
 const modelNames = [...Object.keys(GUNS), 'flashlight', 'glove', ...enemyModels];
 
 function makeLamp(map = beamTexture()) {
-  const lamp = new THREE.SpotLight(0xfff8eb, 0, BEAM.range, BEAM.angle, .36, 1.74);
+  const { range, angle } = powerProfile().wide;
+  const lamp = new THREE.SpotLight(0xfff8eb, 0, range, angle, .36, 1.74);
   lamp.map = map;
   lamp.castShadow = true;
   lamp.shadow.autoUpdate = false;
   lamp.shadow.mapSize.set(512, 512);
   lamp.shadow.camera.near = 0.06;
-  lamp.shadow.camera.far = BEAM.range;
+  lamp.shadow.camera.far = range;
   lamp.shadow.bias = -0.00019;
   lamp.shadow.normalBias = 0.028;
   return lamp;
@@ -911,7 +912,14 @@ export function createPresentation(scene, art, layouts) {
     const rx = beam.ray.x, ry = beam.ray.y, rz = beam.ray.z;
     light.position.set(ox, oy, oz);
     light.target.position.set(ox + rx, oy + ry, oz + rz);
-    light.intensity = 39 * beam.power;
+    light.intensity = beam.intensity * beam.power;
+    // Refresh the projected texture and its shadow even with a stationary
+    // controller. A stale wide projection makes the first focused frame pop.
+    if (light.angle !== beam.angle || light.distance !== beam.range) {
+      light.angle = beam.angle;
+      light.distance = beam.range;
+      light.shadow.needsUpdate = true;
+    }
     const moved = !lastLamp.active || shadowDirty
       || Math.abs(ox - lastLamp.ox) + Math.abs(oy - lastLamp.oy) + Math.abs(oz - lastLamp.oz) > 0.015
       || Math.abs(rx - lastLamp.rx) + Math.abs(ry - lastLamp.ry) + Math.abs(rz - lastLamp.rz) > 0.008;

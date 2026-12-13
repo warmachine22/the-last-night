@@ -1,9 +1,28 @@
 import { Vector3 } from 'three';
 import { clamp } from './world.js';
 
-// A cell increases runtime only. Charge is stored as a fraction so an
-// upgrade cannot refill an exhausted lamp or change its optical profile.
-export const BEAM = Object.freeze({ range: 5.8, angle: .54 });
+// Starting power stays fixed for a run. Beam shape and battery capacity
+// are independent of each other and never change that choice.
+export const DEFAULT_POWER = 2;
+export const POWER_LEVELS = [
+  // [wide reach, focused reach, peak wide intensity]
+  [5.8, 7.8, 39], // Same wide beam as v4.2
+  [6.8, 9.2, 53],
+  [7.8, 10.6, 69],
+  [9, 12.3, 90],
+  [11.5, 15.5, 135],
+  [15, 20, 205],
+].map(([wide, focus, intensity], i) => ({
+  level: i + 1,
+  testing: i >= 4,
+  wide: { range: wide, angle: .54, intensity },
+  focus: { range: focus, angle: .29, intensity: intensity * 1.75 },
+}));
+
+export function powerProfile(level) {
+  return POWER_LEVELS.find(p => p.level === level) ?? POWER_LEVELS[DEFAULT_POWER - 1];
+}
+
 export const CELL_LIMIT = 2;
 export const LOW_CHARGE = .2;
 export const runtime = player => 26 + 3 * player.upgrades.battery;
@@ -12,10 +31,8 @@ export function stepBattery(player, input, dt) {
   if (input.lampUnavailable) return;
   const seconds = runtime(player);
   if (input.shake) player.battery = Math.min(1, player.battery + 2.6 / seconds);
-  if (player.flashlight) {
-    player.battery -= dt / seconds;
-    if (player.battery < 1e-7) player.battery = 0;
-  }
+  player.battery -= dt / seconds;
+  if (player.battery < 1e-7) player.battery = 0;
 }
 
 // Only the final fifth of a charge sags. Vary the timing and depth of

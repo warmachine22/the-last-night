@@ -41,7 +41,7 @@ export function createHands(xr, layouts, settings) {
     for (const h of HANDS) {
       const key = sample.hands[h], item = b[h], opposite = otherHand(h);
       if (key.click && key.item === item) {
-        if (item === 'lamp') queued.toggleLight = true;
+        if (item === 'lamp') queued.toggleBeam = true;
         else if (isTool(item)) queued[h] = item;
       }
       if (!isTool(item)) { motion[h].reset('pistol'); continue; }
@@ -52,7 +52,7 @@ export function createHands(xr, layouts, settings) {
         !tracking.lamp ? null : spare.squeezing && !spare.target, dt);
     }
     if (sample.reload) queued.reload = true;
-    if (sample.lampButton) queued.toggleLight = true;
+    if (sample.lampButton) queued.toggleBeam = true;
     const carrier = lightHand(b);
     if (shake.sample(carrier && carrier + ':' + b.mount, sample.poses[carrier]?.position, sample.origin, dt)
         && p.battery < .999) {

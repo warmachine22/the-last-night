@@ -23,7 +23,7 @@ test('short-range flashlight can be recharged, dry-fire sparks, spray can is rem
 
   const flRun = createRun('fl-mode', { populate: false });
   assert.equal('spraycan' in flRun.player.magazines, false);
-  assert.equal(flRun.player.flashlight, true);
+  assert.equal(flRun.player.beamMode, 'wide');
   const lamp = { origin: { x: flRun.player.x, y: flRun.player.y + 1.4, z: flRun.player.z }, ray: { x: 0, y: 0, z: -1 } };
   advance(flRun, 40, { lamp });
   assert.equal(flRun.player.battery, 0);
@@ -118,7 +118,7 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
     // All room sizes start with the same beam.
     const lampAim = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
     const arenaBeam = resolvePlayerBeam(arenaRun, lampAim, { x: 0, y: 1.63, z: 0 });
-    assert.ok(arenaBeam.range === 5.8 && arenaBeam.angle === .54 && arenaBeam.power === 1);
+    assert.ok(arenaBeam.range === 6.8 && arenaBeam.angle === .54 && arenaBeam.power === 1);
     assert.equal('light' in UPGRADES, false);
     assert.ok(arenaRun.player.reserve >= 50, 'arena should start with generous reserve ammo');
   }
@@ -215,8 +215,8 @@ test('headshot kill event, non-attracting 3-flare cap & separate flare ammo', ()
   const run = createRun('flare-and-headshot', { populate: false });
   assert.equal(FLARE_MAX_ACTIVE, 3);
 
-  // Switch to flaregun with flashlight off: fire 4 flares -> capped at 3 burning, zero zombie noise/alert
-  run.player.flashlight = false;
+  // Switch to flaregun with the battery depleted: fire 4 flares -> capped at 3 burning, zero zombie noise/alert
+  run.player.battery = 0;
   run.player.weapon = 'flaregun';
   const reserveBefore = run.player.reserve;
   for (let s = 0; s < 4; s++) {

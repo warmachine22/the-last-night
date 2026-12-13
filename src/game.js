@@ -1,4 +1,4 @@
-import { LOW_CHARGE } from './flashlight.js';
+import { DEFAULT_POWER, LOW_CHARGE, POWER_LEVELS, powerProfile } from './flashlight.js';
 import { enterBody, leaveBody, handleSlot } from './body.js';
 import { createHands } from './vr-gear.js';
 import * as THREE from 'three';
@@ -161,6 +161,7 @@ function start(seed = rapidSeed()) {
   run = createRun(seed, {
     arenaSize: settings.arenaSize,
     startingWave: settings.startingWave,
+    startingPower: settings.startingPower,
     populate: true,
   });
   if (xr.active) enterBody(run.player, settings.leftHanded);
@@ -230,7 +231,7 @@ function resultScore() {
   $('result-initials').parentElement.hidden = !!outcome.testing;
   resultRank = outcome.testing ? 'Unranked test · ' : outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
   const progress = run.startingWave > 1 ? 'Started on wave ' + run.startingWave : run.arenaShift.version + ' shifts';
-  const modeTag = `${progress} · `;
+  const modeTag = `${progress} · Power ${run.startingPower} · `;
   const resultNote = modeTag + run.rules.name + ' · ' + resultRank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
@@ -246,9 +247,8 @@ function inspectDeath() {
   resultScore();
   const p = run.player;
   p.battery = 1;
-  p.flashlight = true;
   text('death-view-reason', deathMessage);
-  text('death-view-controls', touch ? 'Drag to look · Aim with light controls' : 'Drag to look · F for light · Esc for results');
+  text('death-view-controls', touch ? 'Drag to look · Aim with light controls' : 'Drag to look · F to change beam · Esc for results');
   openResults();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
@@ -301,13 +301,13 @@ function showScores() {
   const table = document.createElement('table');
   table.className = 'records';
   const headings = table.createTHead().insertRow();
-  for (const name of ['#', 'Player', 'Wave', 'Time', 'Kills']) {
+  for (const name of ['#', 'Player', 'Wave', 'Time', 'Kills', 'Power']) {
     const cell = document.createElement('th'); cell.scope = 'col'; cell.textContent = name; headings.append(cell);
   }
   const body = table.createTBody();
   for (const [i, row] of items.entries()) {
     const tr = body.insertRow();
-    for (const part of [i + 1, row.initials, row.wave ?? '—', formatTime(row.time), row.kills]) {
+    for (const part of [i + 1, row.initials, row.wave ?? '—', formatTime(row.time), row.kills, row.startingPower ?? '—']) {
       tr.insertCell().textContent = part;
     }
   }
@@ -362,8 +362,27 @@ const waveLevels = START_WAVES.map(wave => {
 });
 $('next-wave').addEventListener('change', e => setStartingWave(Number(e.target.value)));
 
+text('default-power', 'Default ' + DEFAULT_POWER);
+const powerLevels = POWER_LEVELS.map(({ level, testing }) => {
+  const label = level + (testing ? ' · Test' : level === DEFAULT_POWER ? ' · Default' : '');
+  const field = startChoice('power-levels', 'startingPower', level, testing ? 'Test ' + level : level, setStartingPower);
+  field.setAttribute('aria-label', 'Power ' + label);
+  $('next-power').add(new Option(label, level));
+  return field;
+});
+$('next-power').addEventListener('change', e => setStartingPower(Number(e.target.value)));
+
 function setStartingWave(wave) {
   settings.startingWave = startingWaveNumber(wave);
+  saveStartOptions();
+}
+
+function setStartingPower(level) {
+  settings.startingPower = powerProfile(level).level;
+  saveStartOptions();
+}
+
+function saveStartOptions() {
   saveSettings(settings);
   showStartOptions();
   menuRevision++;
@@ -373,10 +392,17 @@ function showStartOptions() {
   const wave = settings.startingWave, testing = wave > 1;
   waveLevels[START_WAVES.indexOf(wave)].checked = true;
   $('next-wave').value = wave;
-  text('run-mode', testing ? 'Wave ' + wave + ' · Unranked test' : 'Endless survival');
+  const { level, wide, focus, testing: testPower } = powerProfile(settings.startingPower);
+  powerLevels[level - 1].checked = true;
+  $('next-power').value = level;
+  text('power-hint', 'Wide ' + wide.range + ' m · Focus ' + focus.range + ' m · ' +
+    (testPower ? 'Unranked test' : 'Same battery life at every power'));
+  $('power-hint').classList.toggle('testing', testPower);
+  text('run-mode', (testing ? 'Wave ' + wave : 'Endless survival') + ' · Power ' + level +
+    (testing || testPower ? ' · Unranked test' : ''));
   text('wave-hint', testing
     ? 'Unranked test · All five weapons, full ammo, armor and maximum battery capacity.'
-    : 'Wave 1 starts a normal run. Waves 5–40 give you full gear for unranked testing.');
+    : 'Wave 1 starts at the beginning. Waves 5–40 are full-gear tests.');
   $('wave-hint').classList.toggle('testing', testing);
 }
 showStartOptions();
@@ -526,7 +552,7 @@ renderer.xr.addEventListener('sessionend', () => {
   }
 });
 
-const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'shake', KeyE: 'interact', Space: 'fire' };
+const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleBeam', KeyQ: 'shake', KeyE: 'interact', Space: 'fire' };
 document.addEventListener('keydown', event => {
   if (xr.active || switchingXR || event.ctrlKey || event.altKey || event.metaKey) return;
   if (phase === 'viewer') return viewer.keydown(event);
@@ -774,7 +800,7 @@ function updateHUD(force = false) {
   const waiting = !run.pacing.quiet && run.wave.intermission > 0;
   const seconds = Math.ceil(waiting ? run.wave.intermission : run.arenaShift.nextAt - run.time);
   const charge = Math.ceil(p.battery * 100);
-  const power = p.flashlight ? 'LIGHT ' : 'OFF ';
+  const power = p.beamMode.toUpperCase() + ' ' + run.startingPower + ' · ';
   text('light-text', power + charge + '%' + (waiting ? ' · NEXT ' : ' · SHIFT ') + seconds + 's');
   $('charge').style.transform = 'scaleX(' + p.battery + ')';
   $('charge').style.background = p.battery <= LOW_CHARGE ? '#ff764c' : '#93d4cd';
@@ -863,6 +889,7 @@ function xrMenuInput(sample) {
       calibrating = true;
       menuPage = 'angle';
       return;
+    case 'power': return setStartingPower(Number(value));
     case 'wave':
       setStartingWave(Number(value));
       menuPage = phase === 'results' ? '' : 'settings';
@@ -970,7 +997,7 @@ function frame(now, xrFrame) {
         viewer.update(sample, elapsed);
       } else if (phase === 'inspect') {
         if (sample.reload) openResults();
-        else inspectFlashlights(run, { toggleLight: sample.toggleLight || sample.lampButton });
+        else inspectFlashlights(run, { toggleBeam: sample.toggleBeam || sample.lampButton });
       } else if (phase === 'playing') {
         if (sample.pause) pause();
         else if (!sample.weaponTracked && sample.missingFor > 0.5) pause('Weapon controller tracking was lost.');
@@ -996,7 +1023,7 @@ function frame(now, xrFrame) {
   const aims = !active ? [] : view.tracking.aims ? Object.values(view.tracking.aims) : [view.aim].filter(Boolean);
   const aimHits = settings.laserDot
     ? aims.map(aim => p.reload?.weapon === (aim.item || p.weapon) ? null : traceAim(run, aim)) : [];
-  const lightsActive = (active || inspecting) && p.flashlight;
+  const lightsActive = active || inspecting;
   const beam = lightsActive ? resolvePlayerBeam(run, view.beam, view.view?.position, settings.reducedFlashes) : null;
 
   presentation.update(run, dt, settings, view.tracking, {

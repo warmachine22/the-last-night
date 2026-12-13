@@ -34,14 +34,15 @@ test('all cell capacities share the same close beam, even with legacy settings',
     if (i) setLoot(run, 'battery', 0, 0);
     stepRun(run, { lamp });
     assert.equal(run.player.upgrades.battery, Math.min(2, i));
-    assert.equal(run.beam.range, 5.8);
+    assert.equal(run.beam.range, 6.8);
     assert.equal(run.beam.power, 1);
     assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -3 }), true);
-    assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -6 }), false);
+    assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -7 }), false);
     assert.equal(inBeam(run.world, run.beam, { x: 3, y: 1.4, z: -1 }), false);
   }
-  stepRun(run, { lamp, toggleLight: true });
-  assert.equal(run.beam, null);
+  stepRun(run, { lamp, toggleBeam: true });
+  assert.equal(run.beam.range, 9.2);
+  assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -7 }), true);
 });
 
 test('first timed supply is a reachable cell even without finishing a wave', () => {
@@ -125,9 +126,9 @@ test('Hush reacts once to light in range and charges even under a steady beam', 
   const run = createRun('night', { populate: false });
   const e = addEnemy(run, 'shambler', 0, -5, { yaw: Math.PI });
   Object.assign(e, { appearance: 'shambler-hush', walk: 'Creep' });
-  stepRun(run, { lamp, toggleLight: true });
+  stepRun(run, { lamp, lampUnavailable: true });
   assert.equal(e.freezeUntil, undefined);
-  stepRun(run, { lamp, toggleLight: true });
+  stepRun(run, { lamp, toggleBeam: true });
   const start = e.z,
     end = e.freezeUntil;
   assert.ok(end > run.time);

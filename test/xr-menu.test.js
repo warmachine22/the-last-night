@@ -111,10 +111,15 @@ test('each controller uses its own target ray and click edge, even after turning
   xr.finish();
 });
 
-test('Quest settings and replay retire the old level buttons', () => {
+test('both Quest power selectors offer six choices and show the next run setting', () => {
+  const setup = { ...state, settings: { ...state.settings, startingPower: 3, startingWave: 40 } };
   for (const page of ['settings', 'results']) {
-    const { buttons } = menuLayout(page, state);
-    assert.ok(!buttons.some(b => b.id.startsWith('light:')));
+    const layout = menuLayout(page, setup);
+    const powers = layout.buttons.filter(b => b.id.startsWith('power:'));
+    assert.deepEqual(powers.map(b => b.text), ['1', '2', '3', '4', 'Test 5', 'Test 6']);
+    assert.deepEqual(powers.filter(b => b.style === 'selected').map(b => b.id), ['power:3']);
+    assert.ok(layout.labels.some(l => l.text.includes('Wide 7.8 m') && l.text.includes('Focus 10.6 m')));
+    for (const b of powers) assert.equal(menuHit(layout, b.x + 15, b.y + 15), b.id);
   }
 });
 

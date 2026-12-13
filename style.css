@@ -143,7 +143,7 @@ input[type=range] { width: min(130px, 35%); }
 .hud-top em { font: 500 .52em var(--mono); color: #b8c7bd; }
 #arsenal-crowd { margin-top: 6px; }
 .pips { font: 22px var(--mono); letter-spacing: .14em; color: #aeccd1; }
-#light-meter { width: clamp(105px,19vw,222px); }
+#light-meter { width: 235px; }
 .battery-track { height: 5px; background: #425049; margin-top: 5px; overflow: hidden; border-radius: 1px; }
 .battery-track i { display: block; height: 100%; background: #bad0a8; width: 100%; transform-origin: left; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%; background: #eee9d1d9; box-shadow: 0 0 0 1px #0c0f0db0; transform: translate(-50%, -50%); }
@@ -194,7 +194,6 @@ body .sheet {background:#111214f7;border:1px solid #ffffff2a;border-top:3px soli
 body .battery-track i {background:#eb4933}
 body input{accent-color:#ee4339}
 body #notice,body #offer {background:#151515ed;border-color:#ffffff3b}
-#light-meter {width:200px}
 @media(max-width:850px) {
   #shade {background-position:63% center}
   #shell {background:linear-gradient(90deg,#020303e6,transparent 91%)}
@@ -234,23 +233,24 @@ body #notice,body #offer {background:#151515ed;border-color:#ffffff3b}
   justify-content: space-between;
   gap: 12px;
 }
-.settings-heading { margin-bottom: 20px; }
+.settings-heading { margin-bottom: 16px; }
 .settings-heading h2 { margin: 0; font-size: clamp(36px, 5vw, 50px); }
 .run-option {
   min-width: 0;
-  padding: 0 0 16px;
-  margin: 0 0 12px;
+  padding: 0 0 12px;
+  margin: 0 0 10px;
   border: 0;
   border-bottom: 1px solid var(--line);
 }
+.run-option legend small { font-size: .81rem; font-weight: 500; color: #bdb9b5; margin-left: 6px; }
 .run-option legend { padding: 0; font-size: 1rem; font-weight: 650; }
 .start-choices { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 10px 0; }
 .start-choices label { position: relative; min-width: 0; }
 #wave-levels { grid-template-columns: repeat(9, 1fr); }
 .next-wave { justify-content: space-between; margin: 10px 0; font-size: .85rem; }
-#next-wave { max-width: 58%; }
-#wave-hint { color: #bdb9b5; font-size: .85rem; line-height: 1.4; }
-#wave-hint.testing { color: #ffd594; }
+#next-wave, #next-power { max-width: 58%; }
+.run-option p { color: #bdb9b5; font-size: .85rem; line-height: 1.4; }
+.run-option .testing { color: #ffd594; }
 .start-choices input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .start-choices span {
   display: grid; place-items: center; min-height: 44px; border: 1px solid var(--line);

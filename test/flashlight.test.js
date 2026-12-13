@@ -4,18 +4,17 @@ import { createShakeDetector, lampPower, runtime, stepBattery } from '../src/fla
 import { createRun, setLoot, STEP, stepRun } from '../src/simulation.js';
 import { enterBody, handleSlot, toggleClip } from '../src/body.js';
 
-test('26 to 32 seconds of runtime, no free refill, no drain while switched off', () => {
+test('26 to 32 seconds of runtime, no free refill, no drain while unavailable', () => {
   for (const cells of [0, 1, 2]) {
     const run = createRun('runtime', { populate: false }), p = run.player;
     p.battery = .5;
-    p.flashlight = false;
     for (let i = 0; i < cells; i++) setLoot(run, 'battery', p.x, p.z);
-    stepRun(run);
+    stepRun(run, { lampUnavailable: true });
     assert.equal(p.battery, .5);
     assert.equal(runtime(p), 26 + 3 * cells);
     for (let i = 0; i < 10; i++) stepRun(run, { shake: true });
-    assert.equal(p.battery, 1);
-    p.flashlight = true;
+    assert.ok(Math.abs(p.battery - (1 - STEP / runtime(p))) < 1e-6);
+    p.battery = 1;
     for (let i = 0; i < runtime(p) / STEP - 1; i++) stepBattery(p, {}, STEP);
     assert.ok(p.battery > 0);
     stepBattery(p, {}, STEP);
@@ -86,6 +85,62 @@ test('walking, jitter, isolated reaches, slow sweeps and tracking loss give no c
     for (let i = 0; i < 4; i++) {
       for (const x of [.2, .24, .28, .24, .2]) assert.equal(d.sample('left', hand(x), head, dt), false);
       assert.equal(interrupt(), false);
+    }
+  }
+});
+
+test('mode changes alternate between two working beams, including after depletion and recharge', () => {
+  const run = createRun('two-beams', { populate: false });
+  const lamp = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
+  assert.equal(run.startingPower, 2);
+  const p = run.player;
+  stepRun(run, { lamp });
+  const wide = run.beam;
+  assert.equal(wide.range, 6.8);
+  assert.ok(wide.intensity > 39);
+  for (let i = 0; i < 12; i++) {
+    const events = stepRun(run, { lamp, toggleBeam: true });
+    const expected = i % 2 ? 'wide' : 'focus';
+    assert.equal(p.beamMode, expected);
+    assert.equal(events.find(e => e.type === 'light').mode, expected);
+    assert.ok(run.beam && run.beam.power > 0);
+    if (expected === 'wide') assert.deepEqual(run.beam, wide);
+    else {
+      assert.equal(run.beam.range, 9.2);
+      assert.ok(run.beam.angle < wide.angle);
+      assert.ok(run.beam.intensity > wide.intensity);
+    }
+  }
+  p.battery = 0;
+  stepRun(run, { lamp, toggleBeam: true });
+  assert.equal(run.beam, null);
+  stepRun(run, { lamp, shake: true });
+  assert.equal(run.beam.range, 9.2);
+  assert.ok(p.battery > 0 && p.battery < .2);
+});
+
+test('six increasing power levels work on all starts with identical drain for either beam', () => {
+  const lamp = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
+  for (const startingWave of [1, 40]) {
+    let previous;
+    for (let startingPower = 1; startingPower <= 6; startingPower++) {
+      const run = createRun('power', { startingPower, startingWave });
+      assert.equal(run.startingPower, startingPower);
+      const duration = startingWave > 1 ? 32 : 26;
+      stepRun(run, { lamp });
+      const wide = run.beam;
+      stepRun(run, { lamp, toggleBeam: true });
+      const focus = run.beam;
+      assert.ok(focus.angle < wide.angle && focus.range > wide.range && focus.intensity > wide.intensity);
+      if (previous) {
+        assert.ok(wide.range > previous.wide.range && wide.intensity > previous.wide.intensity);
+        assert.ok(focus.range > previous.focus.range && focus.intensity > previous.focus.intensity);
+      } else {
+        assert.equal(wide.range, 5.8);
+        assert.equal(wide.intensity, 39);
+      }
+      assert.ok(Math.abs(run.player.battery - (1 - 2 * STEP / duration)) < 1e-7);
+      previous = { wide, focus };
     }
   }
 });
