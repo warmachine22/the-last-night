@@ -132,6 +132,13 @@ export function createAudio() {
     procedural('salvage', .52, t => .22*Math.sin(2*Math.PI*(t<.17?620:930)*t)*Math.exp(-4*t));
     procedural('drag', .38, (t,n,low) => (low*.73+n*.13)*Math.sin(t*8.26)**2);
     procedural('tread', .26, (t,n,low) => (low*.72 + Math.sin(2*Math.PI*(96-122*t)*t)*.32)*Math.exp(-20*t));
+    // A short heel strike and a rougher second contact give the early
+    // steps some high frequencies that can be located on headset speakers.
+    procedural('scuff', .32, (t, n, low) => {
+      const heel = (low * .71 + .32 * Math.sin(2*Math.PI*(109-115*t)*t)) * Math.exp(-22*t);
+      const grit = Math.exp(-44*t) + .51*Math.exp(-33*Math.abs(t-.108));
+      return heel + (.27*n + .31*low) * grit * Math.min(1, t*370);
+    });
     procedural('switch', .10, (t, n, low) => (n*.68 + low*.32) * Math.exp(-t*54) * Math.min(1,t*160));
     procedural('flare', .68, (t, n, low) => (n*.74 + low*.26) * .50 * Math.exp(-t*5)
       * Math.min(1,t*74) * (.52 + .48*Math.sin(170*t)**2));
@@ -192,7 +199,9 @@ export function createAudio() {
 
   function applyThreatMix(voice, distance, now) {
     const { gain, cutoff } = threatMix(distance, voice.occluded);
-    voice.gain.gain.setTargetAtTime(gain * voiceLevel[voice.type], now, .035);
+    // Lift distant, occluded growls without making close attacks louder.
+    const presence = voice.opening ? 1 + .65 * Math.min(1, Math.max(0, (distance - 4) / 10)) : 1;
+    voice.gain.gain.setTargetAtTime(gain * voiceLevel[voice.type] * presence, now, .035);
     voice.filter.frequency.setTargetAtTime(cutoff, now, .07);
   }
 
@@ -227,7 +236,7 @@ export function createAudio() {
     setPosition(panner, event);
     source.connect(filter).connect(gain).connect(panner).connect(threats);
     const now = context.currentTime;
-    const voice = { id, type, position: event, source, panner, filter, gain,
+    const voice = { id, type, opening: event.opening, position: event, source, panner, filter, gain,
       occluded: !run.world.clear(head, event, false), nextCover: now + .14 };
     applyThreatMix(voice, metres, now);
     active.set(id, voice);
@@ -295,13 +304,15 @@ export function createAudio() {
       if(e.type==='doorBurst') {
         for (const id of e.doors) {
           const f=run.world.arena.faces[id];
-          play('gate',{loc:{x:f.cx,y:1.9,z:f.cz},gain:.85,speed:.76+id*.055});
+          play('gate',{loc:{x:f.cx,y:1.9,z:f.cz},gain:e.opening ? 1.18 : .85,speed:.76+id*.055});
         }
       } else if(e.type==='footfall') {
-        play(e.drag?'drag':'tread',{loc:e,gain:e.kind==='brute' ? .76 :.42,
+        const gain = e.opening ? .74 * Math.min(1, Math.max(0, (14 - distance3(run.player, e)) / 5)) :
+          e.kind === 'brute' ? .76 : .42;
+        play(e.drag ? 'drag' : e.opening ? 'scuff' : 'tread', {loc:e,gain,
           speed:(e.kind==='brute' ? .64 :e.kind==='shrieker'?1.35:.95)*(.65+.35*e.pace)});
       } else if(e.type==='shiftWarning') {
-        play('warning',{gain:.76});
+        play('warning',{gain:run.arenaShift.version === 0 ? .48 : .76});
       } else if(e.type==='supply') {
         play('salvage',{loc:e,gain:.72});
       } else if (e.type === 'shot') {
@@ -335,7 +346,9 @@ export function createAudio() {
   }
 
   return { unlock, setPaused, setVolume, listener, events, reset() {
-    lastCreak = 2.8;
+    // Keep non-directional ambience, but don't plant a false bearing
+    // while the player is learning the first gate and approach.
+    lastCreak = 38;
 
     listenerPosition = undefined;
     for (const voice of active.values()) stopVoice(voice);

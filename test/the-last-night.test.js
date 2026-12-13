@@ -173,13 +173,13 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
   campRun.player.yaw = Math.atan2(campFace.cx, -campFace.cz); // stare straight at door 0
   campRun.wave.frontDoorSpawns = 2; // after player already caught 2 in front
   campRun.wave.lastFrontDoor = campFace.id;
-  const campEvents = advance(campRun, 1.0, { yaw: campRun.player.yaw });
+  const campEvents = advance(campRun, 9.1, { yaw: campRun.player.yaw });
   const burstEvt = campEvents.find(e => e.type === 'doorBurst');
   assert.ok(burstEvt && burstEvt.doors.every(d => d !== campFace.id && d !== 1 && d !== 5), 'camping a doorway must force subsequent bursts behind player view');
 
   // Wave bursts spawn from 6 doors, clearing Wave 1 spawns rewards + Wave 2, and t=30s shifts unoccupied floor cubes
   const run = createRun('arena-shift', { mode: 'arena', arenaSize: 'compact', populate: true });
-  const burstEvents = advance(run, 1.0, {});
+  const burstEvents = advance(run, 9.1, {});
   assert.ok(burstEvents.some(e => e.type === 'doorBurst') && run.enemies.length >= 1);
 
   let sawShift = false;
@@ -286,9 +286,9 @@ test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid t
   const flankingCount = flankers.filter(z => z.tactic?.role === 'flank').length;
   assert.ok(flankingCount >= 2, `at least 2 trailing zombies in a 5-zombie line should break off to flank (got ${flankingCount})`);
 
-  // 4) Infinite level difficulty scaling across levels 1..25 (room active cap stays 18 while headshot durability rises)
+  // 4) Infinite level difficulty scaling across levels 1..25 (room active cap rises to 18 while headshot durability rises)
   const w1 = waveProfile(1), w10 = waveProfile(10), w20 = waveProfile(20), w25 = waveProfile(25);
-  assert.equal(w1.maxActive, 18);
+  assert.equal(w1.maxActive, 2);
   assert.equal(w25.maxActive, 18);
   assert.equal(w1.shotsToKill.shambler.head, 1);
   assert.ok(w10.shotsToKill.shambler.head >= 3, `Wave 10 Shambler should take >=3 base headshots (got ${w10.shotsToKill.shambler.head})`);

@@ -10,6 +10,10 @@ export function renderHelpGuide(target) {
       'One life',
       '<p>Survival time is your score. Six gates feed the arena. The alarm gives you three seconds before the walls move. Listen for metal impacts to locate a gate opening behind you. Armor buys you one hit. Without it, contact can end your run.</p>',
     ),
+    section(
+      'First contact',
+      '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. The first three infected arrive separately. Listen for the optics chime just after the walls shift.</p>',
+    ),
     section('The shifts', list(ROOMS.map((r) => [r.name, r.hint]))),
     section(
       'The infected',

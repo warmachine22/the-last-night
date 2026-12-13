@@ -87,9 +87,10 @@ test('first timed supply is a reachable lens even without finishing a wave', () 
     const run = createRun('night', { arenaSize });
     run.player.protection = 100;
     let drop;
-    for (let i = 0; i < 18 / STEP; i++) {
+    for (let i = 0; i < 35 / STEP; i++) {
       const events = stepRun(run);
       drop ||= events.find((event) => event.type === 'supply');
+      if (run.time < 34) assert.equal(drop, undefined);
     }
     assert.equal(drop.kind, 'light');
     assert.ok(distance(drop, run.player) < 5);

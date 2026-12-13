@@ -11,7 +11,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.5.0';
+export const BUILD = '3.6.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -103,13 +103,24 @@ export function beamSettings(mode = 'wide', run = null) {
   };
 }
 
+// One approach, then overlapping threats, then small groups. From wave
+// five the ordinary room and time pressure curves take over completely.
+const OPENING = [
+  { total: 3, active: 2, burst: 1, first: 9, gap: 14 },
+  { total: 5, active: 3, burst: 1, first: 1.5, gap: 7 },
+  { total: 8, active: 5, burst: 2, first: 1, gap: 4.5 },
+  { total: 13, active: 9, burst: 3, first: .6, gap: 3 },
+];
+const FIRST_LENS = ARENA_SHIFT_INTERVAL + 4;
+
 export function waveProfile(waveNumber = 1) {
   const w = Math.max(1, Math.floor(waveNumber));
-  const total = Math.min(48, 5 + w * 3);
-  const maxActive = MAX_ACTIVE_ZOMBIES;
-  const maxBurst = w === 1 ? 3 : w <= 4 ? 4 : 5;
-  const bruteChance = w >= 2 ? Math.min(0.32, 0.08 + w * 0.025) : 0;
-  const shriekerChance = Math.min(0.42, 0.18 + w * 0.022);
+  const early = OPENING[w - 1];
+  const total = early?.total ?? Math.min(48, 5 + w * 3);
+  const maxActive = early?.active ?? MAX_ACTIVE_ZOMBIES;
+  const maxBurst = early?.burst ?? 5;
+  const bruteChance = w >= 3 ? Math.min(0.32, 0.08 + w * 0.025) : 0;
+  const shriekerChance = w === 1 ? 0 : w === 2 ? 1 / total : Math.min(0.42, 0.18 + w * 0.022);
   const speedScale = Number((1 + 0.32 * (1 - Math.exp(-(w - 1) * 0.065))).toFixed(2));
   const shamblerHp = 3 + Math.floor(Math.max(0, w - 3) * 0.72);
   const shriekerHp = 2 + Math.floor(Math.max(0, w - 3) * 0.55);
@@ -266,7 +277,7 @@ function pickSpawnDoor(run, usedDoors, forceRear) {
     const dx = f.cx - p.x, dz = f.cz - p.z;
     const d = Math.hypot(dx, dz) || 1;
     const lookDot = (dx * fwd.x + dz * fwd.z) / d;
-    return { id: f.id, lookDot, inFront: lookDot > 0.32 };
+    return { id: f.id, d, lookDot, inFront: lookDot > 0.32 };
   });
 
   // Vary angles while avoiding spawn camping and unavoidable close encounters.
@@ -275,7 +286,20 @@ function pickSpawnDoor(run, usedDoors, forceRear) {
     wave.lastFrontDoor = front.id;
     wave.frontDoorSpawns = 0;
   }
-  const far = scored.filter(s => distance(p, { x: arena.faces[s.id].cx, z: arena.faces[s.id].cz }) > 5);
+  const far = scored.filter(s => s.d > 5);
+  if (wave.number === 1 && wave.spawned < OPENING[0].total && !forceRear) {
+    // Keep the first gate audible even if the player has crossed the room.
+    // Favour a distinct left/right cue, and vary the next bearing.
+    const audible = far.filter(s => s.d >= 7 && s.d <= 23);
+    let candidates = audible.length ? audible : far;
+    const fresh = candidates.filter(s => s.id !== wave.previousDoor);
+    if (fresh.length) candidates = fresh;
+    const side = candidates.filter(s => Math.abs(s.lookDot) < .83);
+    if (side.length) candidates = side;
+    const pick = candidates[Math.floor(run.rng() * candidates.length)];
+    wave.previousDoor = pick.id;
+    return pick.id;
+  }
   const behind = forceRear || wave.frontDoorSpawns >= 2 || run.rng() < .24 + .41 * pressure(run);
   let pool = far.filter(s => !behind || s.lookDot <= .25);
   if (!pool.length) pool = far;
@@ -293,11 +317,14 @@ function buildWaveQueue(run, waveNum) {
   while (remaining > 0) {
     // Bursts of 1..5 zombies entering through doorways
     const burst = Math.min(remaining, 1 + Math.floor(run.rng() * prof.maxBurst));
-    // Choose the actual cast as the gate opens so mid-wave shifts change the mix.
-    queue.push(Array.from({ length: burst }, () => ({})));
+    // Introduce just one runner midway through wave two, even in Surge.
+    // Later groups take their mix from the room as each gate opens.
+    const kind = waveNum === 1 ? 'shambler' : waveNum === 2
+      ? (remaining === 3 ? 'shrieker' : 'shambler') : undefined;
+    queue.push(Array.from({ length: burst }, () => ({ kind })));
     remaining -= burst;
   }
-  return { number: waveNum, total: prof.total, spawned: 0, cleared: 0, queue, burstTimer: 0.4, intermission: 0, lastFrontDoor: -1, frontDoorSpawns: 0 };
+  return { number: waveNum, total: prof.total, spawned: 0, cleared: 0, queue, burstTimer: OPENING[waveNum - 1]?.first ?? .4, intermission: 0, lastFrontDoor: -1, frontDoorSpawns: 0 };
 }
 
 function spawnWaveRewards(run, clearedWave) {
@@ -408,7 +435,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     wave: { number: 1, queue: [], burstTimer: 0, intermission: 0 },
     arenaShift: { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false, room: ROOMS[0],
       circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle') },
-    nextRelief: 17, nextFootfall: 0,
+    nextRelief: FIRST_LENS, nextFootfall: 0,
     nextId: 1,
     nextAttack: 0,
     nextTacticsTick: 0,
@@ -474,6 +501,7 @@ export function addEnemy(run, kind, x, z, meta = {}) {
     brakeUntil: 0,
     nextBurst: run.time + 2 + run.rng() * 3,
     nextVoice: 1 + run.rng() * 4,
+    quietUntil: 0, opening: false,
     lastVoice: -9,
     voiceBand: 2,
     voiceVariation: run.rng(),
@@ -511,6 +539,8 @@ function eliminate(run, e, headshot) {
     fallFrom: enemyMotion(e, ENEMIES[e.kind].windup),
   });
   if (run.corpses.length > 20) run.corpses.shift();
+  // Leave room to hear the last fall before another gate opens.
+  if (run.wave.number === 1) run.wave.burstTimer = Math.max(3, run.wave.burstTimer);
   emit(run, 'kill', { ...enemyPose(e).torso, kind: e.kind, headshot });
   const dropChance = e.kind === 'brute' ? 1 : .66;
   if (run.rng() < dropChance) {
@@ -785,11 +815,12 @@ function hurt(run, enemy) {
 function enemyVoice(run, enemy, type, contactPoint) {
   const height = type === 'swing' ? 1.1 : ENEMIES[enemy.kind].height * 0.84;
   const position = contactPoint || { x: enemy.x, y: enemy.y + height, z: enemy.z };
-  emit(run, type, { id: enemy.id, ...position, kind: enemy.kind });
+  emit(run, type, { id: enemy.id, ...position, kind: enemy.kind, opening: enemy.opening });
 }
 
 function voiceCadence(run, enemy, gap) {
   const { time } = run;
+  if (time < enemy.quietUntil && gap > 3) return;
   const band = gap <= 5 ? 0 : gap <= 12 ? 1 : 2;
   if (band < enemy.voiceBand) {
     enemy.nextVoice = Math.min(enemy.nextVoice, Math.max(time, enemy.lastVoice + 0.48));
@@ -955,7 +986,10 @@ function navigate(run, e, tx, tz, dt, lamps) {
   const baseSpeed = cfg.chaseSpeed * run.rules.aggroScale * waveMult * room.pace * (1 + heat*.63);
   // Apply individual rhythm after limiting wave pressure so the entire
   // horde doesn't converge on one speed in late waves.
-  const cruise = Math.min(baseSpeed, maxRunSpeed * .94) * surge;
+  // Ease off over the last few metres while the player is learning to
+  // read footsteps. Keep the gait tied to actual distance travelled.
+  const approach = e.opening ? .68 + .27 * clamp((gap - 2) / 5, 0, 1) : 1;
+  const cruise = Math.min(baseSpeed, maxRunSpeed * .94) * surge * approach;
   const sprint = maxRunSpeed * (1.44 + .16*e.pace);
   const speedTarget = (isBurst ? sprint : cruise * e.pace * stepPace * stumblePace)
     * (e.slow > 0 ? 0.58 : 1) * (e.stun > 0 ? 0.45 : 1) * (e.recover > 0.32 ? 0.35 : 1);
@@ -990,9 +1024,9 @@ function navigate(run, e, tx, tz, dt, lamps) {
   e.gait += moved * Math.PI * 2 / stride;
   const landed = offset => Math.floor(phase/(2*Math.PI)+offset) !== Math.floor(e.gait/(2*Math.PI)+offset);
   const right = landed(running ? .5 : walk.offset);
-  if ((right || landed(0)) && gap < 10 && time >= run.nextFootfall) {
+  if ((right || landed(0)) && gap < (e.opening ? 14 : 10) && time >= run.nextFootfall) {
     const drag = !running && walk.lift[Number(right)] < .055;
-    emit(run, 'footfall', { x:e.x, y:.15, z:e.z, drag, pace:e.pace, kind:e.kind });
+    emit(run, 'footfall', { x:e.x, y:e.y+.15, z:e.z, drag, pace:e.pace, kind:e.kind, opening:e.opening });
     run.nextFootfall = time + .085;
   }
   e.y = world.height(e.x, e.z);
@@ -1061,12 +1095,35 @@ export function inspectFlashlights(run, input) {
 
 function rollKind(run) {
   const { room } = run.arenaShift;
-  const prof = waveProfile(run.wave.number);
+  // The first two queues have explicit casts. If a player keeps either
+  // wave alive, let its overtime reinforcements progress with the clock.
+  const wave = run.wave.number < 3 ? Math.max(run.wave.number, 1 + Math.floor(run.time / 60)) : run.wave.number;
+  const prof = waveProfile(wave);
   const heat = pressure(run);
-  const heavy = clamp(prof.bruteChance + room.heavy + heat*.09, 0, .5);
-  const runner = clamp(prof.shriekerChance + room.runner + heat*.08, .08, .85-heavy);
+  const heavy = wave <= 2 ? 0 : clamp(prof.bruteChance + room.heavy + heat*.09, 0, .5);
+  const runner = wave === 1 ? 0 : clamp(prof.shriekerChance + room.runner + heat*.08, .08, .85-heavy);
   const roll = run.rng();
   return roll < heavy ? 'brute' : roll < heavy + runner ? 'shrieker' : 'shambler';
+}
+
+function lensSite(world, player, sites) {
+  const facing = direction(player.yaw);
+  const near = sites.filter(t => distance(t, player) > 1.5 && distance(t, player) < 5 &&
+    world.clearWalk(player, t, .28));
+  if (near.length) {
+    return near.find(t => (t.x - player.x) * facing.x + (t.z - player.z) * facing.z >
+      .45 * distance(t, player)) ?? near[0];
+  }
+  // At the perimeter the nearest tile centres may all be behind cover.
+  // Search the walkable space between centres before falling back to a detour.
+  for (const radius of [3.4, 2.5, 1.75]) {
+    for (let i = 0; i < 24; i++) {
+      const offset = direction(player.yaw + i * Math.PI / 12);
+      const point = { x: player.x + offset.x * radius, z: player.z + offset.z * radius };
+      if (!world.blocks(point.x, point.z, .32) && world.clearWalk(player, point, .28)) return point;
+    }
+  }
+  return sites[0];
 }
 
 function supply(run) {
@@ -1079,11 +1136,25 @@ function supply(run) {
   // The first lens must be discoverable even when the room is almost black.
   const reach = kind === 'light' ? 3.6 : 5;
   sites.sort((a,b) => Math.abs(distance(a,p)-reach) - Math.abs(distance(b,p)-reach));
-  const site = kind === 'light' ? sites.find(t => distance(t,p) > 1.5 &&
-    run.world.clearWalk(p,t,.28)) ?? sites[0] : sites[0];
+  const site = kind === 'light' ? lensSite(run.world, p, sites) : sites[0];
   if (!site) return;
   setLoot(run,kind,site.x,site.z,undefined,24);
   emit(run,'supply',{x:site.x,y:.5,z:site.z,kind});
+}
+
+function gateLimit(run) {
+  const { time, wave, player, arenaShift } = run;
+  const early = OPENING[wave.number - 1];
+  if (!early) return MAX_ACTIVE_ZOMBIES;
+  // Give the warning, moving walls and first supply chime their own space.
+  // Hold the queue instead of releasing several overdue groups together.
+  if (wave.number <= 2 && (arenaShift.nextAt - time <= 4 || arenaShift.moving)) return 0;
+  if (wave.number === 1) {
+    if (time >= ARENA_SHIFT_INTERVAL && time < FIRST_LENS + 3) return 0;
+    if (time < FIRST_LENS + (player.upgrades.light ? 3 : 8)) return 1;
+  }
+  // Unfinished waves still escalate, even if the player never takes a lens.
+  return Math.min(MAX_ACTIVE_ZOMBIES, early.active + Math.max(0, Math.floor((time - 45) / 20)));
 }
 
 function stepArenaState(run, dt) {
@@ -1138,23 +1209,25 @@ function stepArenaState(run, dt) {
   // 3) Burst doorway spawns (1..5 zombies per burst across the 6 doors)
   if (run.roster.some(e => e.dead)) run.roster = run.roster.filter(e => !e.dead);
   const aliveCount = run.roster.length;
+  const limit = gateLimit(run);
   // Allow time to finish the last pursuit, then escalate even if one straggler remains.
-  if (!wave.queue.length && aliveCount && run.time >= wave.reinforceAt && aliveCount < MAX_ACTIVE_ZOMBIES) {
-    const count = Math.min(MAX_ACTIVE_ZOMBIES - aliveCount, 1 + Math.floor(pressure(run) * 3));
+  if (!wave.queue.length && aliveCount && run.time >= wave.reinforceAt && aliveCount < limit) {
+    const count = Math.min(limit - aliveCount, 1 + Math.floor(pressure(run) * 3));
     wave.queue.push(Array.from({ length: count }, () => ({})));
     wave.total += count;
     wave.burstTimer = 0;
   }
   if (wave.queue.length > 0) {
     wave.burstTimer -= dt;
-    if (wave.burstTimer <= 0 && aliveCount < MAX_ACTIVE_ZOMBIES) {
+    if (wave.burstTimer <= 1e-7 && aliveCount < limit) {
       const burst = wave.queue[0];
-      const allowed = Math.min(burst.length, MAX_ACTIVE_ZOMBIES - aliveCount);
+      const allowed = Math.min(burst.length, limit - aliveCount);
       const batch = burst.splice(0, allowed);
       if (burst.length === 0) wave.queue.shift();
       const usedDoors = [];
       // A forced rear attack applies to the whole burst, even after the first pick resets the counter.
       const forceRear = wave.frontDoorSpawns >= 2;
+      const opening = wave.number === 1 && wave.spawned < OPENING[0].total;
       for (const spec of batch) {
         const doorIdx = spec.doorIdx != null ? spec.doorIdx : pickSpawnDoor(run, usedDoors, forceRear);
         usedDoors.push(doorIdx);
@@ -1164,12 +1237,17 @@ function stepArenaState(run, dt) {
         const sx = face.spawnX + face.tx * side + face.nx * back;
         const sz = face.spawnZ + face.tz * side + face.nz * back;
         const zombie = addEnemy(run, spec.kind || rollKind(run), sx, sz, { yaw: face.yaw, dormant: false });
-        zombie.alerted = true;
+        if (opening) {
+          zombie.opening = true;
+          zombie.quietUntil = run.time + .95;
+        }
         wave.spawned++;
       }
       if (!wave.queue.length) wave.reinforceAt = run.time + 30 - 19 * pressure(run);
-      wave.burstTimer = (3.9 - 2.65*pressure(run) + run.rng()*1.25) * arenaShift.room.delay;
-      emit(run, 'doorBurst', { count: batch.length, wave: wave.number, doors: usedDoors });
+      const gap = OPENING[wave.number - 1]?.gap ?? 0;
+      const interval = (3.9 - 2.65 * pressure(run) + run.rng() * 1.25) * arenaShift.room.delay;
+      wave.burstTimer = gap ? Math.max(interval, gap + run.rng() * 2) : interval;
+      emit(run, 'doorBurst', { count: batch.length, wave: wave.number, doors: usedDoors, opening });
     }
     return;
   }

@@ -22,6 +22,7 @@ const showPerformance = qs.has('perf');
 const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const settings = loadSettings();
 const held = new Set(), queued = {};
+const shownTips = new Set();
 const audio = createAudio();
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.044, 125);
@@ -73,7 +74,7 @@ let yaw = 0.20, pitch = -0.026, roomX = 0, roomZ = 0;
 let joystick = { x: 0, y: 0 }, desktopFire = false, touchFire = false, inspectDrag = false, dragDistance = 0;
 let focusHeld = false, focusAmount = 0, lastWheelAt = -Infinity;
 let lastTime, accumulator = 0, hudAt = -1;
-let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, panelKey = '', useMouseDrag = false;
+let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, menuRevision = 0, useMouseDrag = false;
 let quality = 3, perfElapsed = 0, perfFrames = 0, stableWindows = 0, missed = 0, maxFrame = 0, perfSample = null;
 const perfTimes = [];
 let aimHit = null, shotgunFiredAt = -Infinity, calibrating = false, mapMode = false;
@@ -104,10 +105,12 @@ function setPhase(next) {
   document.body.classList.toggle('paused', next==='paused');
   document.body.classList.toggle('results', next==='results');
   calibrating = false;
-  preferences = false;
+  menuPage = '';
+  returnToSettings = false;
+  xr.hidePanel();
   if (next !== 'paused') mapMode = false;
   handling.reset(run.player.weapon, !!xr.active);
-  panelKey = '';
+  menuRevision++;
   const running = phase === 'playing', inspecting = phase === 'inspect', isXR = !!xr.active;
   document.body.classList.toggle('viewing', phase === 'viewer');
   $('viewer').hidden = phase !== 'viewer' || isXR;
@@ -169,7 +172,10 @@ function start(seed = rapidSeed()) {
   void audio.unlock();
   setPhase('playing');
   if (!xr.active) pointerLock();
-  setNotice('Wave 1   ·   Survive as long as you can', 3);
+  if (!shownTips.has('floor')) {
+    shownTips.add('floor');
+    setNotice('Sweep the floor with your flashlight', 3.3);
+  } else setNotice('Wave 1   ·   Survive as long as you can', 2.5);
   updateHUD(true);
 }
 
@@ -191,7 +197,7 @@ function openMapView() {
     pause('Checking the survival kit.', true);
   } else if (phase === 'paused') {
     mapMode = !mapMode;
-    panelKey = '';
+    menuRevision++;
     $('pause').hidden = mapMode;
     $('inventory-modal').hidden = !mapMode;
     if (mapMode && !xr.active) renderMapOverlay();
@@ -318,7 +324,7 @@ arenaSelect.value = settings.arenaSize;
 arenaSelect.addEventListener('change', () => {
   settings.arenaSize = arenaSelect.value;
   bestTime();
-  panelKey = '';
+  menuRevision++;
   saveSettings(settings);
 });
 $('score-difficulty').replaceChildren(...SCORE_BUCKETS.map(([value, label]) => new Option(label, value)));
@@ -361,7 +367,7 @@ function setStartingLight(level) {
   settings.startingLight = level;
   saveSettings(settings);
   showStartingLight();
-  panelKey = '';
+  menuRevision++;
 }
 function cycleStartingLight() {
   setStartingLight((settings.startingLight + 1) % OPTICS.length);
@@ -369,20 +375,7 @@ function cycleStartingLight() {
 showStartingLight();
 $('next-light').addEventListener('click', cycleStartingLight);
 
-let preferences = false, prefIndex = 0;
-const options = [
-  ['startingLight','Starting flashlight'],
-  ['wristDisplay','Wrist display'], ['visibility','Brighter night'], ['reducedFlashes','Reduced flashes'],
-  ['leftHanded','Left-handed tools'], ['laserDot','Laser dot']
-];
-function togglePreference(){
-  const key = options[prefIndex][0];
-  if (key === 'startingLight') return cycleStartingLight();
-  const field=document.querySelector('[data-setting="'+key+'"]');
-  field.checked=!field.checked;
-  field.dispatchEvent(new Event('input'));
-  panelKey='';
-}
+let menuPage = '', returnToSettings = false;
 
 for (const btn of document.querySelectorAll('[data-panel]')) btn.addEventListener('click', () => showPanel(btn.dataset.panel));
 for (const btn of document.querySelectorAll('[data-back]')) btn.addEventListener('click', () => showPanel('home'));
@@ -398,12 +391,14 @@ for (const field of document.querySelectorAll('[data-setting]')) {
   field.addEventListener('input', () => {
     settings[key] = field.type === 'checkbox' ? field.checked : Number(field.value);
     saveSettings(settings);
+    menuRevision++;
     if (key === 'volume') audio.setVolume(settings.volume);
     screenLabels();
   });
 }
 
 function updateGunSettings(pitchDeg, yawDeg) {
+  menuRevision++;
   settings.gunPitch = gunAngle(pitchDeg);
   settings.gunYaw = gunAngle(yawDeg);
   for (const field of document.querySelectorAll('[data-angle]')) {
@@ -729,7 +724,7 @@ function handleEvent(batch) {
     } else if (event.type === 'pickup') setNotice(event.message, 3.0);
     else if (event.type === 'weaponSwitch') setNotice(GUNS[event.weapon].name, 1.25);
     else if (event.type === 'supply') {
-      setNotice(LOOT[event.kind].name + ' nearby', 2);
+      setNotice(event.kind === 'light' ? 'Walk over the blue optics to extend your light' : LOOT[event.kind].name + ' nearby', 2.8);
     } else if (event.type === 'shiftWarning') {
       setNotice('Shift in 3 seconds', 2.8);
     } else if (event.type === 'wallBump') {
@@ -740,9 +735,10 @@ function handleEvent(batch) {
     } else if (event.type === 'waveClear') {
       setNotice(`Wave ${event.wave} clear   ·   Collect supplies`, 4.5);
     } else if (event.type === 'waveStart') {
-      setNotice(`Wave ${event.wave} incoming from the 6 doors!`, 2.8);
+      setNotice(`Wave ${event.wave}   ·   Listen for the gates`, 2.8);
     } else if (event.type === 'shot') {
       if (event.weapon === 'shotgun') shotgunFiredAt = run.time;
+      if (event.weapon === 'flaregun') shownTips.add('flare');
       handling.kick(settings.leftHanded);
       xr.haptic(event.weapon, settings, handling.braced, false);
     } else if (event.type === 'armorHit') {
@@ -808,83 +804,78 @@ function xrUI(sample, trackedView) {
     return;
   }
   xr.drawPrompt('', trackedView.view);
-  if (phase === 'paused' && mapMode && !calibrating) {
-    const key = 'survival-kit';
-    if (panelKey !== key) {
-      panelKey = key;
-      xr.drawMapPanel(run, trackedView.view, 'TRIGGER  ·  RESUME', 'B  ·  PAUSE MENU');
-    }
-    xr.drawAimPreview(null);
-    return;
-  }
-  const key = calibrating
-    ? 'angle:' + settings.gunPitch + ':' + settings.gunYaw
-    : phase + ':' + sample.tracked + ':' + settings.arenaSize + ':' + preferences + ':' + prefIndex;
-  if (panelKey !== key) {
-    panelKey = key;
-    const sizeLabel = ARENA_SIZES[settings.arenaSize].name;
-    const [preference, label] = options[prefIndex];
-    const lens = OPTICS[settings.startingLight];
-    const lightLabel = 'Level ' + settings.startingLight + ' of ' + (OPTICS.length - 1) + (settings.startingLight === 0 ? '  (default)' : '');
-    const cards = {
-      preferences: {
-        title: 'Settings',
-        lines: preference === 'startingLight' ? [
-          label + '    /    ' + lightLabel,
-          'Wide beam    ' + lightDistance(lens.wide),
-          'Focused beam    ' + lightDistance(lens.focus),
-          'A  ·  Cycle starting level for new runs',
-        ] : [label + '    /    ' + (settings[preference] ? 'ON' : 'OFF'), 'A  ·  Switch on or off'],
-        hint:'X  ·  NEXT SETTING     Y  ·  BACK',
-        second: 'SETTING ' + (prefIndex+1) + ' OF ' + options.length,
-      },
-      menu: {
-        title: 'Survive the night',
-        versionLabel,
-        lines: [
-          'Standing VR    /    ' + sizeLabel,
-          'Six gates. Every 30 seconds the walls shift.',
-          'Flashlight level ' + settings.startingLight + '    /    ' + lens.wide + ' m wide',
-          'Y opens your kit. B cycles equipment.',
-        ],
-        hint: sample.tracked ? 'WEAPON TRIGGER  ·  START' : 'CONNECT BOTH CONTROLLERS',
-        second: 'A · ANGLE    X · SIZE    Y · SETTINGS    B · ZOMBIE VIEWER',
-      },
-      paused: {
-        title: 'Paused',
-        lines: [
-          pauseReason,
-          `Kills: ${run.player.kills}   ·   Ammo: ${run.player.ammo}/${run.player.equippedReserve}   ·   Wave ${run.wave.number} · ${run.rules.name}`,
-        ],
-        hint: sample.weaponTracked ? 'TRIGGER  ·  RESUME' : 'CONNECT WEAPON CONTROLLER',
-        second: 'B · KIT    A · ANGLE    GRIP · EXIT VR    X · END RUN',
-      },
-      angle: {
-        title: 'Gun Angle',
-        lines: [
-          'Aim at this panel to see where the barrel points.',
-          'Weapon stick adjusts pitch and yaw by 1°.',
-          'Pitch ' + settings.gunPitch + '°    /    Yaw ' + settings.gunYaw + '°',
-        ],
-        hint: 'TRIGGER  ·  DONE',
-        second: 'WEAPON GRIP  ·  RESET TO DEFAULT',
-      },
-      results: {
-        title: 'Night over',
-        lines: [
-          deathMessage,
-          formatTime(run.time) + ' survived  ·  ' + run.player.kills + ' kills  ·  Wave ' + run.wave.number + '  ·  ' + run.arenaShift.version + ' shifts',
-          'Starting light L' + run.startingLight + '  ·  ' + resultRank + 'Seed ' + run.seed,
-          'X  ·  Next run flashlight    /    Level ' + settings.startingLight + '  ·  ' + lens.wide + ' m wide',
-        ],
-        hint: 'TRIGGER  ·  NEW RUN',
-        second: 'GRIP · SAME SEED    A · LOOK AROUND    Y · MENU',
-      },
-    };
-    const page = preferences ? 'preferences' : calibrating ? 'angle' : phase;
-    xr.drawPanel(page, trackedView.view, cards[page]);
-  }
   xr.drawAimPreview(calibrating ? trackedView.aim : null);
+}
+
+function xrMenuInput(sample) {
+  const page = menuPage || (mapMode ? 'map' : phase);
+  let action = xr.menu(page, {
+    revision: menuRevision, settings, run, versionLabel, pauseReason, deathMessage, resultRank,
+    tracked: sample.tracked, weaponTracked: sample.weaponTracked,
+  });
+  if (switchingXR) return;
+  // Keep face-button shortcuts, but trigger presses only select real buttons.
+  if (sample.pause) {
+    action = menuPage ? 'back' : phase === 'menu' ? 'settings' : phase === 'results' ? 'home' : 'resume';
+  } else if (page === 'menu') {
+    if (sample.cycleWeapon) action = 'viewer';
+    else if (sample.menuDifficulty) return cycleDifficulty();
+    else if (sample.reload) action = 'angle';
+  } else if (page === 'paused' || page === 'map') {
+    if (sample.toggleMap) action = 'kit';
+    else if (page === 'paused' && sample.reload) action = 'angle';
+    else if (page === 'paused' && sample.menuDifficulty) action = 'end';
+  } else if (page === 'results') {
+    if (sample.menuDifficulty) return cycleStartingLight();
+    if (sample.reload) action = 'inspect';
+    else if (sample.interact) action = 'rematch';
+  } else if (page === 'angle') {
+    if (sample.interact) action = 'reset';
+    else if (sample.anglePitch || sample.angleYaw)
+      return updateGunSettings(settings.gunPitch + sample.anglePitch, settings.gunYaw + sample.angleYaw);
+  }
+  if (!action) return;
+  const [key, value] = action.split(':');
+  switch (key) {
+    case 'start':
+    case 'rematch':
+      if (!sample.tracked || (phase === 'results' && performance.now() - deathAt < 950)) return;
+      return key === 'start' ? start() : rematch();
+    case 'viewer': return openViewer(sample);
+    case 'home': return showHome();
+    case 'inspect': return lookAround();
+    case 'exit': return void leaveVR();
+    case 'resume': if (sample.weaponTracked) resume(); return;
+    case 'kit': return openMapView();
+    case 'settings':
+    case 'end': menuPage = key; return;
+    case 'angle':
+      returnToSettings = menuPage === 'settings';
+      calibrating = true;
+      menuPage = 'angle';
+      return;
+    case 'back':
+      if (mapMode) return openMapView();
+      menuPage = calibrating && returnToSettings ? 'settings' : '';
+      calibrating = returnToSettings = false;
+      return;
+    case 'light': return setStartingLight(Number(value));
+    case 'size':
+      arenaSelect.value = value;
+      return arenaSelect.dispatchEvent(new Event('change'));
+    case 'toggle':
+    case 'volumeAt':
+    case 'volume': {
+      const field = document.querySelector('[data-setting="' + (key === 'toggle' ? value : 'volume') + '"]');
+      if (key === 'toggle') field.checked = !field.checked;
+      else if (key === 'volumeAt') field.value = Number(value) / 20;
+      else field.value = clamp(settings.volume + Number(value) * .05, 0, 1);
+      return field.dispatchEvent(new Event('input'));
+    }
+    case 'reset': return updateGunSettings(0, 0);
+    case 'gunPitch': return updateGunSettings(settings.gunPitch + Number(value), settings.gunYaw);
+    case 'gunYaw': return updateGunSettings(settings.gunPitch, settings.gunYaw + Number(value));
+  }
 }
 
 function measure(wall, stereo) {
@@ -934,6 +925,19 @@ function simulate(t, sample, stereo) {
     const weapon = run.player.weapon;
     const batch = stepRun(run, input);
     handleEvent(batch);
+    // Short cues in the quiet gaps only. Never cover a pickup or warning.
+    if (run.time >= noticeUntil && run.time < 16) {
+      const crossed = t => run.time >= t && run.time - STEP < t;
+      if (crossed(5) && !shownTips.has('gate')) {
+        shownTips.add('gate');
+        setNotice('Listen for the gate, then the footsteps', 2.8);
+      }
+      if (crossed(12) && !shownTips.has('flare') && !run.signalFlares.length && run.player.weapon !== 'flaregun') {
+        const key = stereo ? 'B' : touch ? 'Cycle' : '2';
+        shownTips.add('flare');
+        setNotice('Shots light the room briefly   ·   ' + key + ' for flares', 3.2);
+      }
+    }
     if (weapon !== run.player.weapon) {
       handling.reset(run.player.weapon, stereo && sample?.supportGrip !== false);
     }
@@ -951,42 +955,15 @@ function frame(now, xrFrame) {
   if (stereo) {
     if (sample) {
       headTrackedAt = performance.now();
-      if (phase === 'menu' || phase === 'paused') {
-        if (preferences) {
-          if (sample.pause) preferences=false;
-          else if (sample.menuDifficulty) prefIndex=(prefIndex+1)%options.length;
-          else if (sample.reload) togglePreference();
-        } else if (calibrating) {
-          if (sample.fire || sample.pause) { calibrating = false; panelKey = ''; }
-          else if (sample.interact) updateGunSettings(0, 0);
-          else if (sample.anglePitch || sample.angleYaw) {
-            updateGunSettings(settings.gunPitch + sample.anglePitch, settings.gunYaw + sample.angleYaw);
-          }
-        } else if (phase === 'menu' && sample.pause) { preferences=true; prefIndex=0; }
-        else if (phase === 'menu' && sample.cycleWeapon) openViewer(sample);
-        else if (phase === 'menu' && sample.menuDifficulty) cycleDifficulty();
-        else if (phase === 'paused' && !mapMode && sample.interact) void leaveVR();
-        else if (phase === 'paused' && !mapMode && sample.menuDifficulty) showHome();
-        else if (phase === 'paused' && sample.toggleMap) openMapView();
-        else if (phase === 'paused' && sample.pause && sample.weaponTracked) resume();
-        else if (!mapMode && sample.reload) { calibrating = true; panelKey = ''; }
-        else if (phase === 'menu' && sample.fire && sample.tracked) start();
-        else if (phase === 'paused' && sample.fire && sample.weaponTracked) resume();
+      if (phase === 'menu' || phase === 'paused' || phase === 'results') {
+        xrMenuInput(sample);
       } else if (phase === 'viewer') {
         viewer.update(sample, elapsed);
       } else if (phase === 'inspect') {
         if (sample.reload) openResults();
         else inspectFlashlights(run, sample);
-      } else if (phase === 'results') {
-        if(sample.pause) showHome();
-        else if (sample.menuDifficulty) cycleStartingLight();
-        else if (sample.reload && run.status === 'dead') lookAround();
-        else if (performance.now() - deathAt > 950) {
-          if (sample.fire) start();
-          else if (sample.interact) rematch();
-        }
       } else if (phase === 'playing') {
-        if (sample.pause) pause('Survival Kit & Pause', true);
+        if (sample.pause) pause();
         else if (!sample.weaponTracked && sample.missingFor > 0.5) pause('Weapon controller tracking was lost.');
         else {
           for (const key of ['reload', 'cycleWeapon', 'fire', 'toggleLight', 'toggleBeam', 'interact']) {

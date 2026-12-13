@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { formatTime } from './records.js';
-import { drawFieldMapAndInventory } from './map-ui.js';
+import { WIDTH, HEIGHT, menuHit, menuLayout, paintMenu } from './xr-menu.js';
 
 const forward = new THREE.Vector3(0, 0, -1);
 const up = new THREE.Vector3(0, 1, 0);
@@ -27,24 +27,61 @@ export function questButtons(right, left, leftHanded) {
   };
 }
 
+const panelWidth = 1.91;
+const panelHeight = panelWidth * HEIGHT / WIDTH;
+
+// The panel and both target rays live in local-floor coordinates under the
+// same rig. A snap turn or a custom tool angle must never offset a click.
+export function projectMenuRay(panel, pose) {
+  const inverse = panel.quaternion.clone().invert();
+  const hit = pose.position.clone().sub(panel.position).applyQuaternion(inverse);
+  const ray = forward.clone().applyQuaternion(pose.quaternion).applyQuaternion(inverse);
+  if (hit.z <= 0 || ray.z >= -.001) return null;
+  const length = -hit.z / ray.z;
+  hit.addScaledVector(ray, length);
+  if (Math.abs(hit.x) > panelWidth / 2 || Math.abs(hit.y) > panelHeight / 2) return null;
+  return { hit, length, x: WIDTH * (.5 + hit.x / panelWidth), y: HEIGHT * (.5 - hit.y / panelHeight) };
+}
+
+function menuPointer(rig, panel, hand, color) {
+  const overlay = { color, transparent: true, fog: false, toneMapped: false, depthTest: false, depthWrite: false };
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.0024, .0016, 1, 8)
+    .rotateX(-Math.PI / 2).translate(0, 0, -.5),
+    new THREE.MeshBasicMaterial({ ...overlay, opacity: .81 }));
+  const cursor = new THREE.Mesh(new THREE.CircleGeometry(.0115, 24), new THREE.MeshBasicMaterial(overlay));
+  const rim = new THREE.Mesh(new THREE.RingGeometry(.0115, .015, 24),
+    new THREE.MeshBasicMaterial({ ...overlay, color: 0x080d11 }));
+  cursor.add(rim);
+  beam.name = hand + ' menu ray';
+  cursor.name = hand + ' cursor';
+  beam.renderOrder = panel.renderOrder + 2;
+  cursor.renderOrder = rim.renderOrder = panel.renderOrder + 3;
+  beam.visible = cursor.visible = false;
+  rig.add(beam);
+  panel.add(cursor);
+  return { hand, beam, cursor, down: true };
+}
+
 export function createXR(renderer, scene, rig) {
   let active = null, offsetYaw = 0, rawView = null, priorView = null, entryYaw = null;
-  let domMode = '', turnHeld = false, recoveredAt = 0, angleHeld = false;
+  let menuKey = '', hoverKey = '', layout;
+  let turnHeld = false, recoveredAt = 0, angleHeld = false;
   let edges = {}, sources = {}, baseHeight = 1.63, current = null;
   let changeListener;
-  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 597;
+  const canvas = document.createElement('canvas'); canvas.width = WIDTH; canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d');
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
-  const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.77, 1.032),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, toneMapped: false, depthWrite: false }));
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(panelWidth, panelHeight),
+    new THREE.MeshBasicMaterial({ map, fog: false, transparent: true, depthTest: false, toneMapped: false, depthWrite: false }));
   panel.renderOrder = 1000;
   panel.visible = false;
   const aimMarker = new THREE.Mesh(new THREE.RingGeometry(.009, .014, 20),
-    new THREE.MeshBasicMaterial({ color: 0xe7e8a0, toneMapped: false, depthTest: false, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ color: 0xffcc54, transparent: true, fog: false, toneMapped: false, depthTest: false, depthWrite: false }));
   aimMarker.visible = false;
   aimMarker.renderOrder = panel.renderOrder + 1;
   panel.add(aimMarker);
-  scene.add(panel);
+  rig.add(panel);
+  const pointers = [menuPointer(rig, panel, 'right', 0x78eaff), menuPointer(rig, panel, 'left', 0xffaa7a)];
   const promptCanvas = document.createElement('canvas'); promptCanvas.width = 640; promptCanvas.height = 96;
   const promptContext = promptCanvas.getContext('2d');
   const promptTexture = new THREE.CanvasTexture(promptCanvas); promptTexture.colorSpace = THREE.SRGBColorSpace;
@@ -139,7 +176,8 @@ export function createXR(renderer, scene, rig) {
     offsetYaw = 0;
     turnHeld = false;
     current = rawView = priorView = null;
-    domMode = '';
+    hidePanel();
+    for (const pointer of pointers) pointer.down = true;
     edges = {}; sources = {};
     angleHeld = false;
     panel.visible = prompt.visible = watch.visible = false;
@@ -164,7 +202,13 @@ export function createXR(renderer, scene, rig) {
     if (!frame || !active) return null;
     const reference = renderer.xr.getReferenceSpace();
     const view = reference && frame.getViewerPose(reference);
-    if (!view) { current = priorView = null; sources = {}; return null; }
+    if (!view) {
+      current = priorView = null;
+      sources = {};
+      for (const pointer of pointers) pointer.down = true;
+      hidePanel();
+      return null;
+    }
     rawView = poseOf(view);
     // local-floor already measures eye height. Keep natural standing, leaning and ducking.
     baseHeight = rawView.position.y;
@@ -181,10 +225,24 @@ export function createXR(renderer, scene, rig) {
         sources[s.handedness] = controller(frame, reference, s);
       if (s.handedness === supportHand) supportGrip = s.gamepad?.buttons?.[1]?.pressed ?? null;
     }
+    // A physical trigger belongs to the hand that pointed. Switching tool
+    // hands while a trigger is down cannot generate a second selection.
+    for (const pointer of pointers) {
+      const source = sources[pointer.hand];
+      const down = button(source?.gamepad, 0);
+      pointer.click = !!source && !pointer.down && down;
+      pointer.down = !source || down;
+      if (!source || !down) pointer.consumed = false;
+      else if (phase !== 'playing') pointer.consumed = true;
+    }
     const right = sources.right?.gamepad, left = sources.left?.gamepad;
     const gunSource = sources[settings.leftHanded ? 'left' : 'right'];
     const handed = gunSource?.gamepad;
     const gp = questButtons(right, left, settings.leftHanded);
+    if (phase === 'playing') {
+      if (pointers[settings.leftHanded ? 1 : 0].consumed) gp.fire = false;
+      if (pointers[settings.leftHanded ? 0 : 1].consumed) gp.toggleLight = false;
+    }
     const pressed = {};
     for (const key of Object.keys(gp)) pressed[key] = gp[key] && !edges[key];
     edges = gp;
@@ -251,65 +309,60 @@ export function createXR(renderer, scene, rig) {
     return { tracking: { weapon, lamp }, view: asWorld(rawView) };
   }
 
-  function drawPanel(page, view, { title, lines = [], hint, second, versionLabel }) {
-    if (!view) return;
-    if (!panel.visible || page !== domMode) {
-      const facing = heading(); facing.y = 0; facing.normalize();
-      panel.position.copy(view.position).addScaledVector(facing, 1.89);
-      panel.position.y -= .01;
-      panel.rotation.y = Math.atan2(-facing.x, -facing.z);
-      domMode = page;
-    }
-    panel.visible = true;
-    ctx.clearRect(0, 0, 1024, 597);
-    ctx.fillStyle = '#0f1011f5'; ctx.fillRect(0, 0, 1024, 597);
-    const home = page === 'menu' && cover.naturalWidth > 0;
-    if (home) {
-      ctx.drawImage(cover, 0, 0, 1024, 597);
-      const fade = ctx.createLinearGradient(0, 0, 1024, 0);
-      fade.addColorStop(0, '#060709ff');
-      fade.addColorStop(.55, '#060709ee');
-      fade.addColorStop(1, '#06070933');
-      ctx.fillStyle = fade;
-      ctx.fillRect(0, 0, 1024, 597);
-    }
-    ctx.strokeStyle = '#cc3f32'; ctx.lineWidth = 4; ctx.strokeRect(22, 22, 980, 553);
-    ctx.fillStyle = '#ff6653'; ctx.font = '27px monospace'; ctx.fillText(home ? 'BLACKWATER    /    ENDLESS SURVIVAL' : 'THE LAST NIGHT', 70, 89);
-    if (versionLabel) {
-      ctx.save();
-      ctx.font = 'bold 30px monospace';
-      const width = ctx.measureText(versionLabel).width + 30;
-      ctx.fillStyle = '#101113eb';
-      ctx.fillRect(954 - width, 54, width, 48);
-      ctx.strokeStyle = '#ffffff63';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(954 - width, 54, width, 48);
-      ctx.fillStyle = '#f8ede3';
-      ctx.textAlign = 'right';
-      ctx.fillText(versionLabel, 939, 89);
-      ctx.restore();
-    }
-    ctx.fillStyle = '#ede8d6'; ctx.font = '86px Anton, sans-serif';
-    ctx.fillText(home ? 'THE LAST NIGHT' : title.toUpperCase(), 66, 205, home ? 570 : 880);
-    ctx.font = home ? '30px sans-serif' : '34px sans-serif';
-    lines.slice(0,4).forEach((line, i) => ctx.fillText(line, 70, 278+i*46, home ? 612 : 878));
-    ctx.fillStyle = '#ff735e'; ctx.font = 'bold 30px monospace'; ctx.fillText(hint, 70, 494, 878);
-    if (second) { ctx.font = '23px monospace'; ctx.fillText(second, 70, 530, 878); }
-    map.needsUpdate = true;
+  function hidePanel() {
+    panel.visible = aimMarker.visible = false;
+    for (const { beam, cursor } of pointers) beam.visible = cursor.visible = false;
+    menuKey = '';
   }
 
-  function drawMapPanel(run, view, hint = 'TRIGGER  ·  RESUME', second = 'B  ·  PAUSE MENU') {
-    if (!view) return;
-    if (!panel.visible || domMode !== 'map') {
-      const facing = heading(); facing.y = 0; facing.normalize();
-      panel.position.copy(view.position).addScaledVector(facing, 1.89);
-      panel.position.y -= .01;
+  function menu(page, state) {
+    if (!rawView) return;
+    const first = !panel.visible;
+    if (first) {
+      const facing = forward.clone().applyQuaternion(rawView.quaternion).setY(0);
+      if (facing.lengthSq() < .001) facing.copy(forward);
+      panel.position.copy(rawView.position).addScaledVector(facing.normalize(), 1.76);
+      panel.position.y -= .12;
       panel.rotation.y = Math.atan2(-facing.x, -facing.z);
-      domMode = 'map';
+      panel.visible = true;
     }
-    panel.visible = true;
-    drawFieldMapAndInventory(ctx, 1024, 597, run, hint, second);
-    map.needsUpdate = true;
+    const key = [page, state.revision, state.tracked, state.weaponTracked, cover.naturalWidth].join('/');
+    const changed = key !== menuKey;
+    if (changed) layout = menuLayout(page, state);
+    const hovered = [];
+    let action;
+    for (const pointer of pointers) {
+      const { hand, beam, cursor } = pointer;
+      const source = sources[hand];
+      const pose = source?.aim || source?.grip;
+      beam.visible = !!pose;
+      cursor.visible = false;
+      if (!pose) continue;
+      const point = projectMenuRay(panel, pose);
+      beam.position.copy(pose.position);
+      beam.quaternion.copy(pose.quaternion);
+      beam.scale.z = point ? point.length : 1.95;
+      if (!point) continue;
+      const id = menuHit(layout, point.x, point.y);
+      cursor.visible = true;
+      cursor.position.set(point.hit.x, point.hit.y, .004);
+      cursor.scale.setScalar(id ? 1.35 : 1);
+      if (!id) continue;
+      hovered.push(id.startsWith('volumeAt:') ? 'volumeAt' : id);
+      if (!first && pointer.click && !action) {
+        action = id;
+        source.gamepad?.hapticActuators?.[0]?.pulse?.(.25, 26)?.catch?.(() => {});
+      }
+    }
+    // The cursor is a separate mesh. Upload the canvas only on a change.
+    const hover = hovered.join('/');
+    if (changed || hoverKey !== hover) {
+      paintMenu(ctx, layout, state, cover, hovered);
+      map.needsUpdate = true;
+      menuKey = key;
+      hoverKey = hover;
+    }
+    return action;
   }
 
   function drawPrompt(text, view) {
@@ -333,10 +386,10 @@ export function createXR(renderer, scene, rig) {
     aimMarker.visible = false;
     if (!aim || !panel.visible) return;
     const local = panel.worldToLocal(aim.origin.clone());
-    const ray = aim.ray.clone().applyQuaternion(panel.quaternion.clone().invert());
+    const ray = aim.ray.clone().applyQuaternion(panel.getWorldQuaternion(new THREE.Quaternion()).invert());
     if (ray.z >= -.01 || local.z <= 0) return;
     local.addScaledVector(ray, -local.z / ray.z);
-    if (Math.abs(local.x) > .865 || Math.abs(local.y) > .495) return;
+    if (Math.abs(local.x) > panelWidth / 2 || Math.abs(local.y) > panelHeight / 2) return;
     aimMarker.position.set(local.x, local.y, .002);
     aimMarker.visible = true;
   }
@@ -357,8 +410,7 @@ export function createXR(renderer, scene, rig) {
     if (braced) pulse(sources[leftHand ? 'right' : 'left'], strength * .43);
   }
 
-  return { supported, enter, reset, finish, sample, sync, orientation, drawWatch, drawPanel, drawMapPanel, drawPrompt, drawAimPreview, haptic,
-    hidePanel() { panel.visible = false; },
+  return { supported, enter, reset, finish, sample, sync, orientation, drawWatch, menu, hidePanel, drawPrompt, drawAimPreview, haptic,
     get active() { return active; },
   };
 }

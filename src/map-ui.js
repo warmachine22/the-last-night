@@ -1,7 +1,7 @@
 import { inventorySnapshot, UPGRADES } from './simulation.js';
 import { formatTime } from './records.js';
 
-export function drawFieldMapAndInventory(ctx, width, height, run, hint = '', second = '') {
+export function drawFieldMapAndInventory(ctx, width, height, run, showHint = true) {
   const snap = inventorySnapshot(run);
   const room = run.arenaShift.room;
   const left = 44,
@@ -42,6 +42,5 @@ export function drawFieldMapAndInventory(ctx, width, height, run, hint = '', sec
     label(item.name, right, y, color, 20, width - right - 120);
     label(item.level + '/' + item.cap, width - 100, y, color, 20);
   }
-  label(room.hint, left, height - (hint ? 88 : 46), gray, 22);
-  if (hint) label(hint + (second ? '    ·    ' + second : ''), left, height - 36, white, 22);
+  if (showHint) label(room.hint, left, height - 46, gray, 22);
 }

@@ -60,13 +60,13 @@ test('time pressure, timed salvage and reinforcements continue when a wave is st
   const run = createRun('overtime');
   run.player.protection = 1000;
   const initial = pressure(run);
-  const events = play(run, 80);
+  const events = play(run, 120);
   assert.ok(pressure(run) > initial);
   assert.equal(run.wave.number, 1);
-  assert.ok(run.wave.spawned > 8);
+  assert.ok(run.wave.spawned > 3);
   assert.ok(run.enemies.length <= MAX_ACTIVE_ZOMBIES);
   assert.ok(events.filter((e) => e.type === 'supply' && e.kind in UPGRADES).length >= 3);
-  assert.ok(events.filter((e) => e.type === 'earthShift').length === 2);
+  assert.ok(events.filter((e) => e.type === 'earthShift').length === 4);
   assert.ok(events.some((e) => e.type === 'footfall'));
   run.roster.forEach((e) => {
     e.dead = true;
@@ -223,6 +223,7 @@ test('when camping an entry the entire next burst arrives from the rear', () => 
   for (let door = 0; door < 6; door++) {
     const run = createRun('rear-' + door);
     const front = run.world.arena.faces[door];
+    run.wave.number = 4; // The opening no longer has three-door bursts.
     run.wave.queue = [[{}, {}, {}]];
     run.wave.burstTimer = 0;
     run.wave.lastFrontDoor = door;

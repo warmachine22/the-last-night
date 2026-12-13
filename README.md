@@ -6,11 +6,13 @@ A single-player, endless survival game built for standing VR on Quest, with a mo
 
 Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. Enemy pressure rises with time and wave number. Holding the last enemy alive eventually brings reinforcements. Clearing a wave gives you 7.5 seconds to collect supplies.
 
+The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. The first three shamblers enter separately, at least 14 seconds apart. Wave two introduces a runner. Waves three and four introduce groups before the full late-game pace returns in wave five. Avoiding the first encounter buys time but the gates will keep opening.
+
 The ceiling lights are out until the first shift. Later, at most two fixtures can flicker in a room. Blackout stays dark. **Reduced flashes** replaces the flicker with dim, steady light. **Brighter night** lifts shadows without extending the flashlight itself.
 
-Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, press X on the results screen to cycle the level, then grip to replay. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
+Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, point at the level on the results panel, select it with the trigger, then choose **Same seed**. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
 
-Listen for the supply chime. If you have no optics at 17 seconds, a blue flashlight pickup appears nearby. Wave rewards include optics until you reach level three. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
+Listen for the supply chime. If you have no optics at 34 seconds, just after the first shift, a blue flashlight pickup appears nearby. Wave rewards include optics until you reach level three. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
 
 | Optics | Wide | Focus |
 | --- | ---: | ---: |
@@ -38,20 +40,22 @@ Each shrieker has a continuous run loop as well as the full burst with its warni
 
 Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
 
+Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a level or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting light and arena size apply to new runs only.
+
 | In the headset | Control |
 | --- | --- |
-| Start or resume | Primary trigger |
+| Start or resume | Point at Start run or Resume and press the trigger |
 | Change size on the title screen | X |
-| Settings on the title screen | Y to open or return, A to cycle starting flashlight level, X to advance to other settings |
+| Settings shortcut at the title | Y to open or return |
 | Movement and snap turn | Left and right sticks |
 | Flashlight and beam width | Light-hand trigger and X |
 | Collect equipment | Primary grip |
 | Switch equipment | B |
-| View the survival kit | Y |
-| Switch between paused panels | B |
-| Leave VR and keep the run paused | Primary grip on the pause menu |
-| End the run without a score | X on the pause menu |
-| After death | X to change starting light, trigger for a new run, grip to replay, A to inspect, Y for home |
+| Pause or resume | Y |
+| Survival kit | Select Survival kit or press B on the pause menu |
+| Leave VR and keep the run paused | Select Exit VR on the pause menu |
+| End the run without a score | Select End run on the pause menu, then confirm |
+| After death | Select New run, Same seed, Look around or Main menu |
 
 Use the flashlight-hand display to check elapsed time, wave, countdown and supplies. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
 
@@ -75,7 +79,7 @@ Click **Resume** to capture the mouse again after leaving the tab. If the browse
 
 ## Switch views during a run
 
-In a browser with an immersive WebXR headset connected, pause the PC game and choose **Continue in VR**. Stand in a clear space, then resume in the headset. To switch back, press Y for the kit, B for the pause menu, then use the primary grip to exit VR. The game stays paused until you choose **Resume**. Exiting through the headset system menu also pauses the run.
+In a browser with an immersive WebXR headset connected, pause the PC game and choose **Continue in VR**. Stand in a clear space, then resume in the headset. To switch back, press Y and select **Exit VR**. The game stays paused until you choose **Resume**. Exiting through the headset system menu also pauses the run.
 
 Switching views uses the current browser tab. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
 
@@ -98,7 +102,7 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 ## Headset release check
 
-1. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower the flashlight to read the timer, and pause and resume with Y.
+1. Use each hand to select a light level, adjust volume and return to the title. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower the flashlight to read the timer, and pause and resume with Y.
 2. Play into multiple room changes. Check the countdown, visibility of enemies under low lighting, positional audio at each gate, and movement around newly raised walls.
 3. Check frame pacing at the 18-enemy cap, with overlapping effects and during a shift. The target is 72 Hz, about 13.9 ms per frame. Record the headset model and browser version alongside results.
 4. Check that tracking loss or an interrupted session pauses play. Finish a run, inspect the scene, replay the seed and verify that the best time persists after a page reload.
