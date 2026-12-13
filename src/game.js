@@ -731,10 +731,10 @@ function handleEvent(batch) {
       xr.haptic('wallBump', settings);
     } else if (event.type === 'earthShift') {
       xr.haptic('earthShift', settings);
-      setNotice(run.arenaShift.room.name + '   /   ' + run.arenaShift.room.hint, 3);
-    } else if (event.type === 'waveClear') {
+      if (!run.pacing.quiet) setNotice(run.arenaShift.room.name + '   /   ' + run.arenaShift.room.hint, 3);
+    } else if (event.type === 'waveClear' && !event.quiet) {
       setNotice(`Wave ${event.wave} clear   ·   Collect supplies`, 4.5);
-    } else if (event.type === 'waveStart') {
+    } else if (event.type === 'waveStart' && !event.quiet) {
       setNotice(`Wave ${event.wave}   ·   Listen for the gates`, 2.8);
     } else if (event.type === 'shot') {
       if (event.weapon === 'shotgun') shotgunFiredAt = run.time;
@@ -765,8 +765,9 @@ function updateHUD(force = false) {
   const rounds = count => String(count).padStart(2, '0');
   $('rounds').firstChild.textContent = rounds(p.ammo) + ' ';
   $('rounds').lastChild.textContent = '/ ' + p.equippedReserve;
-  const seconds=Math.ceil(run.wave.intermission || run.arenaShift.nextAt-run.time);
-  const light = (p.flashlight && p.beam !== 'off' ? p.beam.toUpperCase() + ' ' + beamSettings(p.beam,run).range + 'm' : 'OFF') + (run.wave.intermission ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
+  const waiting = !run.pacing.quiet && run.wave.intermission > 0;
+  const seconds = Math.ceil(waiting ? run.wave.intermission : run.arenaShift.nextAt - run.time);
+  const light = (p.flashlight && p.beam !== 'off' ? p.beam.toUpperCase() + ' ' + beamSettings(p.beam,run).range + 'm' : 'OFF') + (waiting ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
   text('light-text', light);
   $('charge').style.transform = 'scaleX(' + (run.arenaShift.nextAt-run.time)/30 + ')';
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));

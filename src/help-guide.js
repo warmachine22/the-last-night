@@ -12,7 +12,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'First contact',
-      '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. The first three infected arrive separately. Listen for the optics chime just after the walls shift.</p>',
+      '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. For the first few minutes, infected enter one at a time. Listen for the optics chime just after the walls shift.</p>',
     ),
     section('The shifts', list(ROOMS.map((r) => [r.name, r.hint]))),
     section(
@@ -27,12 +27,12 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Salvage',
-      '<p>Walk over supplies and upgrades. Use grip or E to equip new gear. Listen for a supply chime during waves. Clear waves 1, 2 and 3 to find the shotgun, SMG and carbine respectively. The next wave starts after 7.5 seconds. All upgrades last for this run.</p>' +
+      '<p>Walk over supplies and upgrades. Use grip or E to equip new gear. Listen for a supply chime during waves. Clear waves 1, 2 and 3 to find the shotgun, SMG and carbine respectively. You usually have 7.5 seconds to collect supplies. When the lights fade, listen for the next gate. All upgrades last for this run.</p>' +
         list(Object.values(UPGRADES).map((u) => [u.name, u.description + ' · ' + u.cap + ' levels'])),
     ),
     section(
       'Stay oriented',
-      '<p>Choose your starting flashlight in Settings. Level 0 gives you only a few feet of light. Listen for footsteps and the supply chime. Walk over blue flashlight icons to extend your beam until you reach level 3. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>Choose your starting flashlight in Settings. Level 0 gives you only a few feet of light. Listen for footsteps and the supply chime. Better lenses appear as you survive longer. Walk over blue flashlight icons to extend your beam up to level 3. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
     ),
   ].join('');
 }

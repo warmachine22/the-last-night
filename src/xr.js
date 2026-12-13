@@ -116,8 +116,8 @@ export function createXR(renderer, scene, rig) {
     watch.lookAt(view.position);
     const p = run.player;
     const time = formatTime(run.time);
-    const nextWave = run.wave.intermission > 0;
-    const wait = Math.ceil(run.wave.intermission || run.arenaShift.nextAt - run.time);
+    const nextWave = !run.pacing.quiet && run.wave.intermission > 0;
+    const wait = Math.ceil(nextWave ? run.wave.intermission : run.arenaShift.nextAt - run.time);
     const counter = (nextWave ? 'NEXT ' : 'SHIFT ') + wait + 's';
     const rounds = p.reload ? 'RELOADING' : p.ammo + ' / ' + p.equippedReserve;
     const key = [time, run.wave.number, counter, rounds, p.armor, p.upgrades.light].join('|');

@@ -39,7 +39,7 @@ function setPosition(node, position) {
 export function createAudio() {
   const buffers = new Map(), active = new Map();
   let context, master, ambience, threats, weapons, effects, listenerPosition;
-  let lastCreak = 0, volume = .76, paused = true, ducked = false;
+  let lastCreak = 0, volume = .76, paused = true, ambienceLevel = .12;
 
   async function unlock() {
     if (!context) {
@@ -248,9 +248,9 @@ export function createAudio() {
     paused = value;
     if (!context) return;
     const t = context.currentTime;
-    ambience.gain.setTargetAtTime(value ? .12 : .46, t, .11);
+    ambienceLevel = value ? .12 : .46;
+    ambience.gain.setTargetAtTime(ambienceLevel, t, .11);
     threats.gain.setTargetAtTime(value ? .01 : .94, t, .06);
-    ducked = false;
     if (value) for (const voice of active.values()) stopVoice(voice);
   }
 
@@ -286,10 +286,14 @@ export function createAudio() {
       }
       applyThreatMix(voice, metres, now);
     }
-    if (!paused && close !== ducked) {
-      ducked = close;
-      ambience.gain.setTargetAtTime(close ? .28 : .46, now, close ? .10 : .37);
+    const quiet = run.pacing.quiet;
+    const level = quiet ? .012 : close ? .28 : .46;
+    if (!paused && level !== ambienceLevel) {
+      ambienceLevel = level;
+      ambience.gain.setTargetAtTime(level, now, close ? .10 : .37);
     }
+    // Don't let a delayed ambient sound mask the first returning footstep.
+    if (quiet) lastCreak = run.time + 6;
     if (!paused && run.time > lastCreak) {
       const a = Math.random() * Math.PI * 2, d = 7 + Math.random() * 10;
       lastCreak = run.time + 9 + Math.random() * 12;
@@ -329,7 +333,7 @@ export function createAudio() {
         play('wallBump', { gain: .28, speed: .92 + Math.random() * .18 });
       } else if (e.type === 'earthShift') {
         play('earthShift', { gain: .78, speed: .74 + run.arenaShift.circuit*.1 });
-      } else if (e.type === 'waveClear' || e.type === 'waveStart') {
+      } else if (!e.quiet && (e.type === 'waveClear' || e.type === 'waveStart')) {
         play('waveClear', { gain: .35, speed: e.type === 'waveStart' ? .84 : 1.05 });
       } else if (e.type === 'dotHit') {
         play('dotPop', { gain: .48, loc: e });

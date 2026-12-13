@@ -201,7 +201,7 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
   assert.equal(run.world.blocks(run.player.x, run.player.z, 0.27), false, 'shifting floor must never trap the player');
 
   // Clear remaining wave enemies and verify abundant ammo + shotgun + flashlight & gun upgrades spawn
-  run.wave.queue = [];
+  run.wave.total = run.wave.spawned;
   for (const e of run.roster) e.dead = true;
   run.enemies = [];
   const clearEv = advance(run, 0.2, {});
@@ -256,7 +256,7 @@ test('starter flashlight cones, headshot kill event, non-attracting 3-flare cap 
   assert.equal(run.corpses.at(-1)?.headshot, true, 'corpse record must mark headshot kill for head explosion');
 });
 
-test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid turns, 4+ zombies flank, and waves scale infinitely', () => {
+test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid turns, 4+ zombies flank, and waves grow gradually', () => {
   // 1) Flashlight optics upgrade increases range & intensity step-by-step
   const run = createRun('optics-and-ai', { mode: 'arena', arenaSize: 'spacious', populate: false });
   const lamp = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
@@ -286,13 +286,11 @@ test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid t
   const flankingCount = flankers.filter(z => z.tactic?.role === 'flank').length;
   assert.ok(flankingCount >= 2, `at least 2 trailing zombies in a 5-zombie line should break off to flank (got ${flankingCount})`);
 
-  // 4) Infinite level difficulty scaling across levels 1..25 (room active cap rises to 18 while headshot durability rises)
+  // 4) Durability increases gradually and eventually levels off.
   const w1 = waveProfile(1), w10 = waveProfile(10), w20 = waveProfile(20), w25 = waveProfile(25);
-  assert.equal(w1.maxActive, 2);
-  assert.equal(w25.maxActive, 18);
   assert.equal(w1.shotsToKill.shambler.head, 1);
-  assert.ok(w10.shotsToKill.shambler.head >= 3, `Wave 10 Shambler should take >=3 base headshots (got ${w10.shotsToKill.shambler.head})`);
-  assert.ok(w20.shotsToKill.shambler.head > w10.shotsToKill.shambler.head && w25.hp.shambler > w20.hp.shambler, 'HP and headshot durability must scale infinitely past Wave 20');
+  assert.deepEqual([w1, w10, w20, w25].map(p => p.hp.shambler), [3, 4, 6, 7]);
+  assert.deepEqual(waveProfile(1000).hp, { shambler: 8, shrieker: 6, brute: 15 });
 
   // Verify live Wave 10 Shambler actually survives 1 base headshot and dies only after repeated headshots
   const w10Run = createRun('wave-10-scaling', { mode: 'arena', arenaSize: 'medium', populate: false });

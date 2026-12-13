@@ -4,15 +4,28 @@ A single-player, endless survival game built for standing VR on Quest, with a mo
 
 ## A run
 
-Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. Enemy pressure rises with time and wave number. Holding the last enemy alive eventually brings reinforcements. Clearing a wave gives you 7.5 seconds to collect supplies.
+Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. The survival clock controls entrance spacing, group size and which infected can appear. A wave ends when you clear its last group. Let the fight stall after the final gate and more infected will arrive. The usual salvage break lasts 7.5 seconds. Sometimes the lights and ambient noise fade, leaving a longer silence before the next gate.
 
-The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. The first three shamblers enter separately, at least 14 seconds apart. Wave two introduces a runner. Waves three and four introduce groups before the full late-game pace returns in wave five. Avoiding the first encounter buys time but the gates will keep opening.
+The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. The second gate waits until at least 37 seconds. The first five waves start with 3, 4, 5, 6 and 7 infected on the schedule. Extra arrivals are possible if you stall.
+
+| Time survived | New threats that can appear |
+| --- | --- |
+| Start | Listener and Porter, one entrance at a time |
+| 1:30 | Hush |
+| 3:00 | Whistler, the first runner |
+| 5:00–7:00 | Pairs and single-file trails, Veil at 5:30 and Diver at 7:00 |
+| 8:00–10:00 | Opposing entrances, then Scuttler at 10:00 |
+| 12:00–14:00 | Packs through neighbouring gates, then Foreman at 14:00 |
+| 18:00 onward | Larger groups and temporary outages during trails |
+| 25:00 onward | Up to 18 active infected, arriving in groups of up to five |
+
+Each new variant gets a solo entrance at the next available gate. A gate can open while other infected are still in the room. The active limit ramps up gradually, and the interval between groups continues to shrink after 25 minutes.
 
 The ceiling lights are out until the first shift. Later, at most two fixtures can flicker in a room. Blackout stays dark. **Reduced flashes** replaces the flicker with dim, steady light. **Brighter night** lifts shadows without extending the flashlight itself.
 
 Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, point at the level on the results panel, select it with the trigger, then choose **Same seed**. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
 
-Listen for the supply chime. If you have no optics at 34 seconds, just after the first shift, a blue flashlight pickup appears nearby. Wave rewards include optics until you reach level three. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
+Listen for the supply chime. If you have no optics at 34 seconds, just after the first shift, a blue flashlight pickup appears nearby. Level two becomes available at 2:30 and level three at 5:30 through supplies and wave rewards. You can still start at any level in Settings. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
 
 | Optics | Wide | Focus |
 | --- | ---: | ---: |
@@ -93,7 +106,7 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 ## Development
 
-- `src/night.js` defines the six conditions, cast and time pressure. Gameplay and reinforcement rules live in `src/simulation.js`.
+- `src/night.js` defines the six conditions, cast and time pressure. `src/progression.js` controls encounter timing, introductions and quiet periods. `src/simulation.js` applies these rules to gates, wave clears and supplies.
 - `src/arena.js` handles wall formation, connectivity, collision and navigation. `src/presentation.js` manages rendering, lighting, animation playback and level of detail.
 - `src/enemy-rigs.js` builds the 24-joint skeleton from `scripts/bind.json`. Rebuild the characters after changing the bind hierarchy or weights.
 - `src/gaits.js` defines the step cycles. `src/actions.js` defines strikes, reactions and falls. Both use the pose solver in `src/kinematics.js`. `src/enemy-motion.js` compiles the clips at load time. The viewer and simulation use the same poses, and nearby rendered characters interpolate between simulation frames.

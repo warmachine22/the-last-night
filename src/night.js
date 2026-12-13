@@ -68,7 +68,7 @@ export const ROOMS = [
     delay: 0.76,
     runner: 0.3,
     heavy: -0.12,
-    hint: 'Runners in the open',
+    hint: 'Faster movement in the open',
   },
   {
     name: 'The Sump',
@@ -141,6 +141,7 @@ export function nextRoom(shift, random) {
 }
 
 export function pressure(run) {
-  // Time matters even when the player avoids finishing a wave.
-  return 1 - Math.exp(-run.time / 225 - (run.wave.number - 1) * 0.045);
+  // The clock drives pursuit even if a player holds the last zombie alive.
+  // A fast clear has only a small effect on the next encounter.
+  return 1 - Math.exp(-run.time / 1100 - Math.min(.12, (run.wave.number - 1) * .005));
 }

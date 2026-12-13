@@ -1,0 +1,150 @@
+import { MAX_ACTIVE_ZOMBIES } from './horde.js';
+import { CAST, pressure } from './night.js';
+import { clamp, random } from './world.js';
+
+// Time is active play time in seconds. Interpolate between these points so a
+// clock threshold never releases a whole wave. Group limits are hard ceilings.
+const stages = [
+  // time, seconds between groups, live limit, group limit, runner weight, brute weight
+  [   0, 16.0,  2, 1, .00, .00],
+  [  72, 15.0,  3, 1, .00, .00],
+  [ 110, 13.5,  4, 1, .00, .00],
+  [ 300,  9.0,  6, 2, .15, .00],
+  [ 480,  6.8,  7, 2, .22, .08],
+  [ 720,  5.0,  9, 3, .26, .13],
+  [1080,  3.7, 13, 4, .29, .17],
+  [1500,  2.7, 18, 5, .32, .20],
+  [2100,  1.9, 18, 5, .34, .23],
+  [3000,  1.4, 18, 5, .36, .24],
+];
+
+export function paceAt(time) {
+  let i = 0;
+  while (i + 1 < stages.length && time >= stages[i + 1][0]) i++;
+  const a = stages[i], b = stages[i + 1] ?? a;
+  const t = (time - a[0]) / (b[0] - a[0] || 1);
+  const mix = k => a[k] + t * (b[k] - a[k]);
+  return { interval: mix(1), active: Math.floor(mix(2)), group: a[3], runner: mix(4), heavy: mix(5) };
+}
+
+// First eligible gate, including overtime. No asset is locked in the viewer.
+export const debuts = {
+  shambler: 0, 'shambler-alt': 0, 'shambler-hush': 90,
+  shrieker: 180, 'shrieker-alt': 330, brute: 420,
+  'shrieker-scuttler': 600, 'brute-alt': 840,
+};
+const introductions = Object.keys(debuts).filter(id => debuts[id] > 0);
+
+export function createPacing(seed) {
+  const draw = random(seed + ':pacing');
+  return {
+    draw, nextQuiet: 240 + 75 * draw(), quiet: false, pattern: 'hunt',
+    debut: 0, nextSpecial: 0, nextBrute: 0, consecutiveSpecials: 0,
+  };
+}
+
+export function nextPattern(run) {
+  const { time, pacing } = run;
+  if (time + 1e-7 < 300) return 'hunt';
+  const choices = ['hunt', 'trail'];
+  if (time + 1e-7 >= 480) choices.push('crossing');
+  if (time + 1e-7 >= 720) choices.push('pack');
+  const available = choices.filter(p => p === 'hunt' || p !== pacing.pattern);
+  return available[Math.floor(pacing.draw() * available.length)];
+}
+
+export function gateLimit(run) {
+  const { time, player, arenaShift } = run;
+  // Leave the first approach, shift and supply chime room to be heard.
+  if (time < 180 && (arenaShift.nextAt - time <= 4 || arenaShift.moving)) return 0;
+  if (time >= 30 && time < 37) return 0;
+  if (time < (player.upgrades.light ? 37 : 42)) return 1;
+  return Math.min(MAX_ACTIVE_ZOMBIES, paceAt(time).active);
+}
+
+export function nextGap(run, count) {
+  const { time, arenaShift, pacing } = run;
+  const pace = paceAt(time);
+  const variation = .82 + pacing.draw() * .36;
+  const room = 1 + (arenaShift.room.delay - 1) * Math.min(1, time / 480);
+  // A trail is a series of footsteps following each other through one area.
+  // Leave more space after a large group breaks through together.
+  const spacing = pacing.pattern === 'trail' ? .68 : count >= 3 ? 1.18 : 1;
+  const floor = time < 60 ? 14 : time < 120 ? 11 : time < 300 ? 7 : 1.1;
+  return Math.max(floor, pace.interval * variation * room * spacing);
+}
+
+export function groupSize(run) {
+  const { time, pacing } = run;
+  const id = introductions[pacing.debut];
+  if (pacing.quiet || (id && time >= debuts[id]) || pacing.pattern === 'trail') return 1;
+  const max = paceAt(time).group;
+  if (pacing.pattern === 'crossing') return 2;
+  if (pacing.pattern === 'pack') return max - Math.floor(pacing.draw() * 2);
+  return 1 + Math.floor(pacing.draw() * max);
+}
+
+// Weights for ordinary draws. Special debuts, recovery time between them and
+// a guaranteed shambler after two specials also shape the actual lineup.
+export function familyWeights(time, room) {
+  const pace = paceAt(time);
+  const runner = time < debuts.shrieker ? 0 :
+    clamp(pace.runner + room.runner * .48, .05, .45);
+  const heavy = time < debuts.brute ? 0 :
+    clamp(pace.heavy + room.heavy * .40, .03, Math.min(.30, .63 - runner));
+  return { shambler: 1 - runner - heavy, shrieker: runner, brute: heavy };
+}
+
+export function gateEnemy(run) {
+  const { time, pacing: p } = run;
+  const debut = introductions[p.debut];
+  let kind = 'shambler', appearance;
+  if (debut && time >= debuts[debut]) {
+    appearance = debut;
+    kind = debut.split('-')[0];
+    p.debut++;
+  } else if (time >= p.nextSpecial && p.consecutiveSpecials < 2) {
+    const weights = familyWeights(time, run.arenaShift.room);
+    const roll = p.draw();
+    if (roll < weights.brute) {
+      if (time >= p.nextBrute) kind = 'brute';
+    } else if (roll < weights.brute + weights.shrieker) kind = 'shrieker';
+  }
+  if (kind === 'shambler') p.consecutiveSpecials = 0;
+  else {
+    p.consecutiveSpecials++;
+    p.nextSpecial = time + (time < 300 ? 28 : time < 480 ? 12 : time < 720 ? 5 : 0);
+    if (kind === 'brute') p.nextBrute = time + (time < 600 ? 32 : time < 1080 ? 10 : 3);
+  }
+  return { kind, appearance };
+}
+
+export function drawAppearance(cast, kind, time, debut) {
+  const { bags, last, random: draw } = cast;
+  if (debut || !bags[kind]?.length) {
+    bags[kind] = Object.keys(CAST).filter(id => id.split('-')[0] === kind && time >= debuts[id]);
+  }
+  const pool = bags[kind].filter(id => id !== last[kind] || bags[kind].length === 1);
+  const appearance = debut ?? pool[Math.floor(draw() * pool.length)];
+  bags[kind].splice(bags[kind].indexOf(appearance), 1);
+  last[kind] = appearance;
+  return appearance;
+}
+
+// Quiet is earned only after the last living enemy is gone. If a shift is
+// imminent, let its warning and wall sounds finish before the silence.
+export function restDuration(run) {
+  const { time, arenaShift, pacing } = run;
+  const untilShift = arenaShift.nextAt - time;
+  if (time < pacing.nextQuiet || (untilShift > 7 && untilShift < 17)) return 7.5;
+  const prelude = untilShift <= 7 ? untilShift + 1.6 : arenaShift.moving ? 1.6 : 0;
+  const duration = 12 + pacing.draw() * 5;
+  const wait = prelude + (untilShift <= 7 ? duration : Math.min(duration, untilShift - prelude - 4));
+  pacing.nextQuiet = time + wait + 130 + pacing.draw() * 115;
+  pacing.quiet = true;
+  return wait;
+}
+
+export function reinforcementDelay(run) {
+  return 34 - 16 * pressure(run);
+}

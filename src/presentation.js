@@ -431,7 +431,13 @@ export function createPresentation(scene, art, layouts) {
     // Keep the first few metres crisp. Let distant shapes disappear into
     // the dark between lamps without washing the room in a bright haze.
     scene.fog.far+=(room.sight*(settings.visibility?1.65:1)-scene.fog.far)*mix;
-    const bright=opening ? .038 : room.name==='Blackout' ? .045 :.11;
+    // The room loses power after some clears. Leave the player's light,
+    // flares, pickup markers and shift warnings alone.
+    // Late processions sometimes approach under a failed lighting circuit.
+    // Ambient intensity fades smoothly and the room clock keeps running.
+    const outage = run.time >= 1080 && run.pacing.pattern === 'trail' && nextAt - run.time > 15;
+    const dark = run.pacing.quiet || outage;
+    const bright = dark ? .022 : opening ? .038 : room.name === 'Blackout' ? .045 : .11;
     ambient.intensity+=(bright*(settings.visibility?4:1)-ambient.intensity)*mix;
     ambient.color.lerp(tint,mix*.42);
     // Door warnings are independent of the overhead circuit. Only the
@@ -440,7 +446,7 @@ export function createPresentation(scene, art, layouts) {
       gatePulse[i]=Math.max(0,gatePulse[i]-dt);
       beaconMats[i].color.lerp(gatePulse[i]>0 || warn ? red : idleTint, Math.min(1,mix*1.7));
       const rank=(circuit-i+6)%6;
-      const power=ceilingPower(run.arenaShift,run.time,rank,settings.reducedFlashes);
+      const power = dark ? 0 : ceilingPower(run.arenaShift,run.time,rank,settings.reducedFlashes);
       lightMats[i].color.copy(tint).multiplyScalar(power*.72);
       glowMats[i].color.copy(tint);
       glowMats[i].opacity=power*.27;

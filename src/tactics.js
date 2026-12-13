@@ -53,8 +53,9 @@ export function updateHordeTactics(run) {
     const sameLineAhead = directKeep.some(front =>
       Math.hypot(front.e.x - e.x, front.e.z - e.z) < 3.6 && (front.ux * item.ux + front.uz * item.uz) > 0.78);
 
-    const swarm = run.arenaShift.room.name === 'Isolation';
-    const shouldFlank = (packSize >= (swarm ? 2 : 4) && i >= (swarm ? 1 : 2)) || sameLineAhead;
+    const crossing = run.pacing.pattern === 'crossing' || run.arenaShift.room.name === 'Isolation';
+    const direct = run.pacing.pattern === 'pack' ? 3 : crossing ? 1 : 2;
+    const shouldFlank = (packSize >= direct + 1 && i >= direct) || sameLineAhead;
     if (shouldFlank) {
       const inAlcove = arena && arena.faces.some(f => e.x * f.nx + e.z * f.nz > arena.apothem - 0.5);
       e.tactic = inAlcove

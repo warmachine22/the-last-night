@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { debuts } from '../src/progression.js';
 import { CAST, ROOMS, nextRoom, pressure } from '../src/night.js';
 import { addEnemy, createRun, ENEMIES, setLoot, STEP, stepRun, UPGRADES } from '../src/simulation.js';
 import { burstPhase, solvedEnemyPose } from '../src/enemy-motion.js';
@@ -76,17 +77,20 @@ test('time pressure, timed salvage and reinforcements continue when a wave is st
   assert.equal(run.wave.number, 2);
 });
 
-test('the active enemy limit survives late-wave bursts and a full reinforcement queue', () => {
+test('the active enemy limit holds even with more late-wave groups due', () => {
   const run = createRun('swarm');
   run.player.protection = 999;
   run.wave.number = 25;
-  run.time = 650;
-  run.arenaShift.nextAt = 670;
-  run.wave.queue = Array.from({ length: 10 }, () => Array.from({ length: 4 }, () => ({})));
+  run.time = 4000;
+  run.arenaShift.nextAt = 4020;
+  run.wave.total = 40;
+  run.wave.burstTimer = 0;
+  run.pacing.debut = Object.values(debuts).filter(t => t > 0).length;
+  run.pacing.pattern = 'pack';
   play(run, 25);
   assert.equal(run.enemies.length, MAX_ACTIVE_ZOMBIES);
   assert.equal(run.roster.length, MAX_ACTIVE_ZOMBIES);
-  assert.ok(run.wave.queue.length > 0);
+  assert.ok(run.wave.spawned < run.wave.total);
   assert.ok(pressure(run) > 0.97);
 });
 
@@ -223,8 +227,12 @@ test('when camping an entry the entire next burst arrives from the rear', () => 
   for (let door = 0; door < 6; door++) {
     const run = createRun('rear-' + door);
     const front = run.world.arena.faces[door];
-    run.wave.number = 4; // The opening no longer has three-door bursts.
-    run.wave.queue = [[{}, {}, {}]];
+    run.time = 900;
+    run.arenaShift.nextAt = 930;
+    run.wave.number = 15;
+    run.pacing.debut = Object.values(debuts).filter(t => t > 0).length;
+    run.pacing.pattern = 'pack';
+    run.pacing.draw = () => 0; // Three doors in this pack.
     run.wave.burstTimer = 0;
     run.wave.lastFrontDoor = door;
     run.wave.frontDoorSpawns = 2;

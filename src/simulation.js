@@ -5,13 +5,17 @@ import {
   animatedAnchors, attackContact, attackDirection, burstPhase, BURST_BRAKE, BURST_LOAD, BURST_RUN,
   enemyMotion, HIT_SEGMENTS, hitRadii, stumbleDuration, updateEnemyFooting,
 } from './enemy-motion.js';
-import { MAX_ACTIVE_ZOMBIES, syncActiveRoster } from './horde.js';
+import { syncActiveRoster } from './horde.js';
+import {
+  restDuration, createPacing, drawAppearance, gateEnemy, gateLimit, groupSize,
+  nextGap, nextPattern, reinforcementDelay,
+} from './progression.js';
 import { ARENA_SHIFT_INTERVAL } from './arena.js';
 import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.6.0';
+export const BUILD = '3.7.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -103,35 +107,21 @@ export function beamSettings(mode = 'wide', run = null) {
   };
 }
 
-// One approach, then overlapping threats, then small groups. From wave
-// five the ordinary room and time pressure curves take over completely.
-const OPENING = [
-  { total: 3, active: 2, burst: 1, first: 9, gap: 14 },
-  { total: 5, active: 3, burst: 1, first: 1.5, gap: 7 },
-  { total: 8, active: 5, burst: 2, first: 1, gap: 4.5 },
-  { total: 13, active: 9, burst: 3, first: .6, gap: 3 },
-];
 const FIRST_LENS = ARENA_SHIFT_INTERVAL + 4;
+const lightLimit = time => time < 150 ? 1 : time < 330 ? 2 : 3;
 
 export function waveProfile(waveNumber = 1) {
   const w = Math.max(1, Math.floor(waveNumber));
-  const early = OPENING[w - 1];
-  const total = early?.total ?? Math.min(48, 5 + w * 3);
-  const maxActive = early?.active ?? MAX_ACTIVE_ZOMBIES;
-  const maxBurst = early?.burst ?? 5;
-  const bruteChance = w >= 3 ? Math.min(0.32, 0.08 + w * 0.025) : 0;
-  const shriekerChance = w === 1 ? 0 : w === 2 ? 1 / total : Math.min(0.42, 0.18 + w * 0.022);
-  const speedScale = Number((1 + 0.32 * (1 - Math.exp(-(w - 1) * 0.065))).toFixed(2));
-  const shamblerHp = 3 + Math.floor(Math.max(0, w - 3) * 0.72);
-  const shriekerHp = 2 + Math.floor(Math.max(0, w - 3) * 0.55);
-  const bruteHp = 6 + Math.floor(Math.max(0, w - 2) * 1.15);
+  const total = Math.min(48, w + 2 + Math.max(0, w - 8));
+  // Let encounters evolve through timing and movement. Durability grows
+  // slowly and eventually stops, even when survival time keeps increasing.
+  const speedScale = 1 + .14 * (1 - Math.exp(-(w - 1) / 16));
+  const shamblerHp = Math.min(8, 3 + Math.floor((w - 1) / 6));
+  const shriekerHp = Math.min(6, 2 + Math.floor((w - 1) / 7));
+  const bruteHp = Math.min(15, 6 + Math.floor((w - 1) / 4));
   return {
     wave: w,
     total,
-    maxActive,
-    maxBurst,
-    bruteChance,
-    shriekerChance,
     speedScale,
     hp: { shambler: shamblerHp, shrieker: shriekerHp, brute: bruteHp },
     shotsToKill: {
@@ -287,7 +277,7 @@ function pickSpawnDoor(run, usedDoors, forceRear) {
     wave.frontDoorSpawns = 0;
   }
   const far = scored.filter(s => s.d > 5);
-  if (wave.number === 1 && wave.spawned < OPENING[0].total && !forceRear) {
+  if (wave.number === 1 && wave.spawned < 3 && !forceRear) {
     // Keep the first gate audible even if the player has crossed the room.
     // Favour a distinct left/right cue, and vary the next bearing.
     const audible = far.filter(s => s.d >= 7 && s.d <= 23);
@@ -305,26 +295,32 @@ function pickSpawnDoor(run, usedDoors, forceRear) {
   if (!pool.length) pool = far;
   const fresh = pool.filter(s => !usedDoors.includes(s.id));
   if (fresh.length) pool = fresh;
-  const pick = pool[Math.floor(run.rng() * pool.length)];
+  // Crossings arrive on opposite sides. Packs use neighbouring gates,
+  // while trails reuse the previous entry if it is still far enough away.
+  const pattern = run.pacing.pattern;
+  let preferred;
+  if (pattern === 'crossing' && usedDoors.length) preferred = (usedDoors[0] + 3) % 6;
+  if (pattern === 'pack' && usedDoors.length) preferred = (usedDoors.at(-1) + 1) % 6;
+  if (pattern === 'trail' && wave.lastShift === run.arenaShift.version) preferred = wave.previousDoor;
+  const coordinated = forceRear ? pool : far;
+  const pick = coordinated.find(s => s.id === preferred && !usedDoors.includes(s.id)) ??
+    pool[Math.floor(run.rng() * pool.length)];
+  wave.previousDoor = pick.id;
+  wave.lastShift = run.arenaShift.version;
   wave.frontDoorSpawns = pick.inFront ? wave.frontDoorSpawns + 1 : 0;
   return pick.id;
 }
 
-function buildWaveQueue(run, waveNum) {
-  const prof = waveProfile(waveNum);
-  const queue = [];
-  let remaining = prof.total;
-  while (remaining > 0) {
-    // Bursts of 1..5 zombies entering through doorways
-    const burst = Math.min(remaining, 1 + Math.floor(run.rng() * prof.maxBurst));
-    // Introduce just one runner midway through wave two, even in Surge.
-    // Later groups take their mix from the room as each gate opens.
-    const kind = waveNum === 1 ? 'shambler' : waveNum === 2
-      ? (remaining === 3 ? 'shrieker' : 'shambler') : undefined;
-    queue.push(Array.from({ length: burst }, () => ({ kind })));
-    remaining -= burst;
-  }
-  return { number: waveNum, total: prof.total, spawned: 0, cleared: 0, queue, burstTimer: OPENING[waveNum - 1]?.first ?? .4, intermission: 0, lastFrontDoor: -1, frontDoorSpawns: 0 };
+function newWave(number) {
+  return {
+    number, total: waveProfile(number).total, spawned: 0, burstTimer: number === 1 ? 9 : .5,
+    intermission: 0, lastFrontDoor: -1, frontDoorSpawns: 0,
+  };
+}
+
+function availableUpgrades(run) {
+  const levels = run.player.upgrades;
+  return Object.keys(UPGRADES).filter(k => levels[k] < (k === 'light' ? lightLimit(run.time) : UPGRADES[k].cap));
 }
 
 function spawnWaveRewards(run, clearedWave) {
@@ -357,8 +353,8 @@ function spawnWaveRewards(run, clearedWave) {
 
   if (p.armor < 1 && clearedWave % 2 === 0 && clearedWave <= 3) place('armor1');
 
-  // Reserve one slot for optics until the player has all three lenses.
-  const upgradePool = Object.keys(UPGRADES).filter(u => (p.upgrades[u] || 0) < UPGRADES[u].cap);
+  // Reserve a slot for the next lens once its time threshold is reached.
+  const upgradePool = availableUpgrades(run);
   if (upgradePool.includes('light')) {
     place('light');
     const rest = upgradePool.filter(u => u !== 'light');
@@ -432,7 +428,8 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     events: [],
     offer: null,
     beam: null,
-    wave: { number: 1, queue: [], burstTimer: 0, intermission: 0 },
+    wave: newWave(1),
+    pacing: createPacing(seed),
     arenaShift: { nextAt: ARENA_SHIFT_INTERVAL, version: 0, moving: false, room: ROOMS[0],
       circuit: 0, deck: ROOMS.slice(1), random: random(seed + ':cycle') },
     nextRelief: FIRST_LENS, nextFootfall: 0,
@@ -442,7 +439,6 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     metrics: { shots: 0, dryFire: 0, roundsPicked: 0, flaresPicked: 0, upgrades: 0, pickups: {}, damage: {} },
   };
 
-  if (populate) run.wave = buildWaveQueue(run, 1);
   return run;
 }
 
@@ -451,12 +447,9 @@ export function addEnemy(run, kind, x, z, meta = {}) {
   const hp = prof.hp[kind];
   // Deal each silhouette once per bag without repeating at the boundary.
   // Presentation choices have their own stream so they don't reroll the room.
-  const { bags, last, wardrobe, lastWalk, random: draw } = run.cast;
-  if (!bags[kind]?.length) bags[kind] = Object.keys(CAST).filter(key => key.split('-')[0] === kind);
-  const pool = bags[kind].filter(key => key !== last[kind]);
-  const appearance = pool[Math.floor(draw() * pool.length)];
-  bags[kind].splice(bags[kind].indexOf(appearance), 1);
-  last[kind] = appearance;
+  const { wardrobe, lastWalk, random: draw } = run.cast;
+  // Directly created actors (e.g. animation tests) can use the whole cast.
+  const appearance = drawAppearance(run.cast, kind, meta.gate ? run.time : Infinity, meta.appearance);
   const styles = WALKS[appearance];
   const walk = lastWalk[appearance] === styles[0] && styles.length > 1 ? styles[1] : styles[0];
   lastWalk[appearance] = walk;
@@ -674,7 +667,7 @@ export function shoot(run, aim) {
       enemy.alerted = true;
       enemyVoice(run, enemy, 'shriek');
 
-      // Base: 3 headshot dmg (2 vs armored-skull Brute), 1 body dmg; scales infinitely against higher-wave HP
+      // Base: 3 headshot dmg (2 vs armored-skull Brute), 1 body dmg
       const bodyBonus = Math.floor((p.upgrades.damage || 0) / 2);
       const headBonus = p.upgrades.damage || 0;
       const dmg = hit.head ? (enemy.kind === 'brute' ? 2 : 3) + headBonus : 1 + bodyBonus;
@@ -722,6 +715,7 @@ function takeLoot(run, confirm) {
 
   for (const l of nearby) {
     const k = l.kind;
+    if (k === 'light' && run.populate && p.upgrades.light >= lightLimit(run.time)) continue;
     if (Object.hasOwn(p.magazines, k) || (k.startsWith('armor') && Number(k.at(-1)) <= p.armor)) continue;
     if (!run.world.clear(eye(run.world, p, 0.6), { ...l, y: l.y + 0.44 })) continue;
 
@@ -927,7 +921,8 @@ function navigate(run, e, tx, tz, dt, lamps) {
     enemyVoice(run,e,'shriek');
   }
   if (e.kind === 'shambler' && time >= e.nextCover && gap > 3 && gap < 7 && !clear) {
-    e.coverUntil = time + .5 + run.rng()*.9;
+    const trailing = run.pacing.pattern === 'trail';
+    e.coverUntil = time + (trailing ? 1.1 : .5) + run.rng() * (trailing ? 1.7 : .9);
     e.nextCover = time + 10;
     e.ambushUntil = e.coverUntil + 4;
   }
@@ -1093,19 +1088,6 @@ export function inspectFlashlights(run, input) {
   }
 }
 
-function rollKind(run) {
-  const { room } = run.arenaShift;
-  // The first two queues have explicit casts. If a player keeps either
-  // wave alive, let its overtime reinforcements progress with the clock.
-  const wave = run.wave.number < 3 ? Math.max(run.wave.number, 1 + Math.floor(run.time / 60)) : run.wave.number;
-  const prof = waveProfile(wave);
-  const heat = pressure(run);
-  const heavy = wave <= 2 ? 0 : clamp(prof.bruteChance + room.heavy + heat*.09, 0, .5);
-  const runner = wave === 1 ? 0 : clamp(prof.shriekerChance + room.runner + heat*.08, .08, .85-heavy);
-  const roll = run.rng();
-  return roll < heavy ? 'brute' : roll < heavy + runner ? 'shrieker' : 'shambler';
-}
-
 function lensSite(world, player, sites) {
   const facing = direction(player.yaw);
   const near = sites.filter(t => distance(t, player) > 1.5 && distance(t, player) < 5 &&
@@ -1128,8 +1110,9 @@ function lensSite(world, player, sites) {
 
 function supply(run) {
   const p = run.player;
-  const available = Object.keys(UPGRADES).filter(k => p.upgrades[k] < UPGRADES[k].cap);
-  const kind = !p.upgrades.light ? 'light' :
+  const recentLens = run.loot.some(item => item.kind === 'light' && !item.lost && run.time - item.born < 35);
+  const available = availableUpgrades(run).filter(k => k !== 'light' || !recentLens);
+  const kind = available.includes('light') ? 'light' :
     available.length ? available[Math.floor(run.rng()*available.length)] : p.armor ? 'ammo' : 'armor1';
   const sites = run.world.arena.openFloorPoints(run.world.arena.tiles.length)
     .filter(t => !run.world.blocks(t.x,t.z,.3));
@@ -1142,25 +1125,40 @@ function supply(run) {
   emit(run,'supply',{x:site.x,y:.5,z:site.z,kind});
 }
 
-function gateLimit(run) {
-  const { time, wave, player, arenaShift } = run;
-  const early = OPENING[wave.number - 1];
-  if (!early) return MAX_ACTIVE_ZOMBIES;
-  // Give the warning, moving walls and first supply chime their own space.
-  // Hold the queue instead of releasing several overdue groups together.
-  if (wave.number <= 2 && (arenaShift.nextAt - time <= 4 || arenaShift.moving)) return 0;
-  if (wave.number === 1) {
-    if (time >= ARENA_SHIFT_INTERVAL && time < FIRST_LENS + 3) return 0;
-    if (time < FIRST_LENS + (player.upgrades.light ? 3 : 8)) return 1;
+function openGates(run, count) {
+  const { wave, pacing, time, world } = run;
+  const doors = [];
+  const forceRear = wave.frontDoorSpawns >= 2;
+  const opening = time < 120;
+  for (let i = 0; i < count; i++) {
+    const id = pickSpawnDoor(run, doors, forceRear);
+    doors.push(id);
+    const face = world.arena.faces[id];
+    const side = (run.rng() - .5) * .45, back = run.rng() * .4;
+    const x = face.spawnX + face.tx * side + face.nx * back;
+    const z = face.spawnZ + face.tz * side + face.nz * back;
+    const { kind, appearance } = gateEnemy(run);
+    const zombie = addEnemy(run, kind, x, z, { yaw: face.yaw, gate: true, appearance });
+    zombie.opening = opening;
+    if (opening || pacing.quiet) zombie.quietUntil = time + .95;
+    wave.spawned++;
   }
-  // Unfinished waves still escalate, even if the player never takes a lens.
-  return Math.min(MAX_ACTIVE_ZOMBIES, early.active + Math.max(0, Math.floor((time - 45) / 20)));
+  if (wave.spawned === wave.total) wave.reinforceAt = time + reinforcementDelay(run);
+  wave.burstTimer = nextGap(run, count);
+  // Even a quick first clear leaves the first wall shift and lens chime
+  // audible before the next gate.
+  if (wave.number === 1 && wave.spawned === 1) wave.burstTimer = Math.max(wave.burstTimer, FIRST_LENS + 3 - time);
+  emit(run, 'doorBurst', { count, wave: wave.number, doors, opening: opening || pacing.quiet });
+  if (pacing.quiet) {
+    pacing.quiet = false;
+    run.nextRelief = Math.max(run.nextRelief, time + 4);
+  }
 }
 
 function stepArenaState(run, dt) {
   const { world, player: p, wave, arenaShift } = run;
   const arena = world.arena;
-  if (run.populate && run.time >= run.nextRelief) {
+  if (run.populate && !run.pacing.quiet && run.time >= run.nextRelief) {
     supply(run);
     run.nextRelief = run.time + 20 + run.rng()*8;
   }
@@ -1177,6 +1175,7 @@ function stepArenaState(run, dt) {
     }
     arenaShift.warned = false;
     const room = nextRoom(arenaShift, arenaShift.random);
+    run.pacing.pattern = nextPattern(run);
     arena.shiftLayout(occupants, false, room.walls);
     // Rescue uncollected rewards when the floor closes beneath them.
     const open = arena.openFloorPoints(arena.tiles.length).filter(t => !arena.blocks(t.x,t.z,.35));
@@ -1196,70 +1195,41 @@ function stepArenaState(run, dt) {
 
   if (!run.populate || !wave) return;
 
-  // 2) Inter-wave breather countdown
   if (wave.intermission > 0) {
     wave.intermission = Math.max(0, wave.intermission - dt);
-    if (wave.intermission === 0) {
-      run.wave = buildWaveQueue(run, wave.number + 1);
-      emit(run, 'waveStart', { wave: run.wave.number });
+    if (!wave.intermission) {
+      run.wave = newWave(wave.number + 1);
+      emit(run, 'waveStart', { wave: run.wave.number, quiet: run.pacing.quiet });
     }
     return;
   }
 
-  // 3) Burst doorway spawns (1..5 zombies per burst across the 6 doors)
-  if (run.roster.some(e => e.dead)) run.roster = run.roster.filter(e => !e.dead);
-  const aliveCount = run.roster.length;
-  const limit = gateLimit(run);
-  // Allow time to finish the last pursuit, then escalate even if one straggler remains.
-  if (!wave.queue.length && aliveCount && run.time >= wave.reinforceAt && aliveCount < limit) {
-    const count = Math.min(limit - aliveCount, 1 + Math.floor(pressure(run) * 3));
-    wave.queue.push(Array.from({ length: count }, () => ({})));
-    wave.total += count;
-    wave.burstTimer = 0;
+  if (run.roster.some(e => e.dead)) {
+    run.roster = run.roster.filter(e => !e.dead);
+    // Overtime only penalizes a stalled wave. Give a player still making
+    // progress time to find the last straggler before adding another group.
+    if (wave.spawned === wave.total) wave.reinforceAt = run.time + reinforcementDelay(run);
   }
-  if (wave.queue.length > 0) {
-    wave.burstTimer -= dt;
-    if (wave.burstTimer <= 1e-7 && aliveCount < limit) {
-      const burst = wave.queue[0];
-      const allowed = Math.min(burst.length, limit - aliveCount);
-      const batch = burst.splice(0, allowed);
-      if (burst.length === 0) wave.queue.shift();
-      const usedDoors = [];
-      // A forced rear attack applies to the whole burst, even after the first pick resets the counter.
-      const forceRear = wave.frontDoorSpawns >= 2;
-      const opening = wave.number === 1 && wave.spawned < OPENING[0].total;
-      for (const spec of batch) {
-        const doorIdx = spec.doorIdx != null ? spec.doorIdx : pickSpawnDoor(run, usedDoors, forceRear);
-        usedDoors.push(doorIdx);
-        const face = arena.faces[doorIdx % 6];
-        const side = (run.rng() - 0.5) * 0.45;
-        const back = run.rng() * 0.40;
-        const sx = face.spawnX + face.tx * side + face.nx * back;
-        const sz = face.spawnZ + face.tz * side + face.nz * back;
-        const zombie = addEnemy(run, spec.kind || rollKind(run), sx, sz, { yaw: face.yaw, dormant: false });
-        if (opening) {
-          zombie.opening = true;
-          zombie.quietUntil = run.time + .95;
-        }
-        wave.spawned++;
-      }
-      if (!wave.queue.length) wave.reinforceAt = run.time + 30 - 19 * pressure(run);
-      const gap = OPENING[wave.number - 1]?.gap ?? 0;
-      const interval = (3.9 - 2.65 * pressure(run) + run.rng() * 1.25) * arenaShift.room.delay;
-      wave.burstTimer = gap ? Math.max(interval, gap + run.rng() * 2) : interval;
-      emit(run, 'doorBurst', { count: batch.length, wave: wave.number, doors: usedDoors, opening });
-    }
-    return;
-  }
-
-  // 4) Wave cleared -> spawn rewards & intermission
-  if (aliveCount === 0) {
-    run.roster = [];
+  const alive = run.roster.length;
+  if (wave.spawned === wave.total && !alive) {
     run.enemies = [];
     spawnWaveRewards(run, wave.number);
-    wave.intermission = 7.5;
-    emit(run, 'waveClear', { wave: wave.number, nextWave: wave.number + 1 });
+    wave.intermission = restDuration(run);
+    emit(run, 'waveClear', { wave: wave.number, nextWave: wave.number + 1, quiet: run.pacing.quiet });
+    return;
   }
+
+  // Decide group size at the gate so a delayed arrival can't bypass a
+  // shift, first appearance or active limit. Do not bank missed groups.
+  wave.burstTimer -= dt;
+  if (wave.burstTimer > 1e-7) return;
+  const space = gateLimit(run) - alive;
+  if (space <= 0) return;
+  if (wave.spawned === wave.total) {
+    if (run.time < wave.reinforceAt) return;
+    wave.total += Math.min(space, 1 + Math.floor(pressure(run) * 3));
+  }
+  openGates(run, Math.min(space, wave.total - wave.spawned, groupSize(run)));
 }
 
 export function stepRun(run, input = {}, dt = STEP) {
@@ -1321,7 +1291,7 @@ export function stepRun(run, input = {}, dt = STEP) {
     }
   }
   if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105)
-    && (l.kind !== 'light' || p.upgrades.light < UPGRADES.light.cap));
+    && (l.kind !== 'light' || p.upgrades.light < (run.populate ? lightLimit(run.time) : UPGRADES.light.cap)));
 
   if ((input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
     shoot(run, input.aim);

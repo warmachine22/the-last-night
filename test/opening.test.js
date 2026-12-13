@@ -63,11 +63,11 @@ test('a missed first lens grants a little more time, without stalling the gates'
   assert.deepEqual(timings(false), missed);
 });
 
-test('fast clears preserve the spaces between gates and introduce one runner in wave two', () => {
+test('fast clears still get two waves of single shamblers with time to listen', () => {
   for (const seed of ['night', 'hurry', 'echo', 'shifts']) {
     const run = createRun(seed);
     const gates = [], cast = [];
-    while (run.wave.number < 3 && run.time < 120) {
+    while (run.wave.number < 3 && run.time < 160) {
       const events = stepRun(run);
       for (const event of events.filter(e => e.type === 'doorBurst')) {
         assert.equal(event.count, 1);
@@ -80,11 +80,14 @@ test('fast clears preserve the spaces between gates and introduce one runner in 
       }
     }
     assert.equal(run.wave.number, 3);
-    assert.deepEqual(cast, ['shambler', 'shambler', 'shambler', 'shambler', 'shambler', 'shrieker', 'shambler', 'shambler']);
-    for (let i = 1; i < gates.length; i++) assert.ok(gates[i] - gates[i-1] >= (i < 3 ? 14 : 7));
+    assert.deepEqual(cast, Array(7).fill('shambler'));
+    assert.ok(gates[1] >= 37 - STEP);
+    for (let i = 1; i < gates.length; i++) {
+      const minimum = i === 3 ? 7.5 : gates[i - 1] < 60 ? 14 : 11;
+      assert.ok(gates[i] - gates[i - 1] >= minimum - STEP);
+    }
   }
-  assert.deepEqual([1, 2, 3, 4, 5].map(n => waveProfile(n).total), [3, 5, 8, 13, 20]);
-  assert.deepEqual([1, 2, 3, 4, 5].map(n => waveProfile(n).maxBurst), [1, 1, 2, 3, 5]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(n => waveProfile(n).total), [3, 4, 5, 6, 7]);
 });
 
 test('first optics remain accessible from tight positions near the perimeter', () => {
