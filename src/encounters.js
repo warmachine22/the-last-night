@@ -96,15 +96,11 @@ export function stepGround(run) {
   }
 }
 
-export function groundWarning(run, vr = false) {
+export function groundWarning(run) {
   const dig = run.ground.dig;
   if (!dig || dig.escaped != null) return '';
   const left = Math.ceil(dig.end - run.time);
-  if (left <= 6) return (vr ? 'LEFT STICK  ·  MOVE AWAY' : 'MOVE AWAY') + '  ·  ' + Math.max(1, left) + 's';
-  if (run.time - dig.start < 4 || left === 15) {
-    return vr ? 'Digging below  ·  Use left stick to flee' : 'Digging below  ·  Move out of this area';
-  }
-  return '';
+  return left <= 5 ? 'MOVE  ·  ' + Math.max(1, left) + 's' : '';
 }
 
 export const PANEL_HEIGHT = 1.31;

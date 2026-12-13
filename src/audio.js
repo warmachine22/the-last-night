@@ -145,7 +145,6 @@ export function createAudio() {
     procedural('gate', .70, (t,n,low) => (low*.76 + n*.08 + Math.sin(2*Math.PI*131*t)*.24
       + Math.sin(2*Math.PI*338*t)*.12)*Math.exp(-6*t));
     procedural('warning', .75, t => Math.sin(2*Math.PI*172*t)*.33*Math.sin(t*Math.PI/.75)**2);
-    procedural('salvage', .52, t => .22*Math.sin(2*Math.PI*(t<.17?620:930)*t)*Math.exp(-4*t));
     procedural('drag', .38, (t,n,low) => (low*.73+n*.13)*Math.sin(t*8.26)**2);
     procedural('tread', .26, (t,n,low) => (low*.72 + Math.sin(2*Math.PI*(96-122*t)*t)*.32)*Math.exp(-20*t));
     // A short heel strike and a rougher second contact give the early
@@ -185,7 +184,6 @@ export function createAudio() {
       const rumble = Math.sin(2 * Math.PI * (38 + 9 * Math.sin(t * 7)) * t) * .55 + Math.sin(2 * Math.PI * 59 * t) * .28;
       return (rumble * .62 + low * .48 + n * .12) * env * .75;
     });
-    procedural('waveClear', .42, (t) => (Math.sin(2 * Math.PI * 330 * t) + .6 * Math.sin(2 * Math.PI * 495 * t)) * Math.exp(-t * 6.5) * .35);
   }
 
   function play(name, { bus = effects, gain = .4, speed = 1, loc, reach = 34 } = {}) {
@@ -343,8 +341,6 @@ export function createAudio() {
           speed:(e.kind==='brute' ? .64 :e.kind==='shrieker'?1.35:.95)*(.65+.35*e.pace)});
       } else if(e.type==='shiftWarning') {
         play('warning',{gain:run.arenaShift.version === 0 ? .48 : .76});
-      } else if(e.type==='supply') {
-        play('salvage',{loc:e,gain:.72});
       } else if (e.type === 'shot') {
         const gain = e.weapon === 'shotgun' ? .81 : e.weapon === 'carbine' ? .72 : .59;
         play(buffers.has(e.weapon) ? e.weapon : 'fallback', { bus: weapons, gain,
@@ -359,8 +355,6 @@ export function createAudio() {
         play('wallBump', { gain: .28, speed: .92 + Math.random() * .18 });
       } else if (e.type === 'earthShift') {
         play('earthShift', { gain: .78, speed: .74 + run.arenaShift.circuit*.1 });
-      } else if (!e.quiet && (e.type === 'waveClear' || e.type === 'waveStart')) {
-        play('waveClear', { gain: .35, speed: e.type === 'waveStart' ? .84 : 1.05 });
       } else if (e.type === 'dotHit') {
         play('dotPop', { gain: .48, loc: e });
       } else if (e.type === 'deflect') {

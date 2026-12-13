@@ -4,18 +4,18 @@ A single-player, endless survival game built for standing VR on Quest, with a mo
 
 ## A run
 
-Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. The survival clock controls entrance spacing, group size and which infected can appear. A wave ends when you clear its last group. Let the fight stall after the final gate and more infected will arrive. The usual salvage break lasts 7.5 seconds. Sometimes the lights and ambient noise fade, leaving a longer silence before the next gate.
+Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. The survival clock controls entrance spacing, group size and which infected can appear. A wave ends when you clear its last group. Let the fight stall after the final gate and more infected will arrive. The usual salvage break lasts six seconds. Sometimes the lights and ambient noise fade, leaving a longer silence before the next gate.
 
-The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. The second gate waits until at least 37 seconds. The first five waves start with 3, 4, 5, 6 and 7 infected on the schedule. Extra arrivals are possible if you stall.
+The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. A quick first clear allows the second gate at 32 seconds. If the first infected is still alive, the gate waits until 36 seconds with improved optics or 39 seconds without. Later gaps shorten when the room is clear. The first five waves start with 3, 4, 5, 6 and 7 infected on the schedule. Extra arrivals are possible if you stall.
 
 | Time survived | New threats that can appear |
 | --- | --- |
 | Start | Listener and Porter, one entrance at a time |
-| 1:30 | Hush |
-| 3:00 | Whistler, the first runner |
-| 5:00–7:00 | Pairs and single-file trails, Veil at 5:30 and Diver at 7:00 |
-| 8:00–10:00 | Opposing entrances, then Scuttler at 10:00 |
-| 12:00–14:00 | Packs through neighbouring gates, then Foreman at 14:00 |
+| 1:12 | Hush |
+| 2:15 | Whistler, the first runner |
+| 3:00–5:30 | Pairs and single-file trails, Veil at 4:00 and Diver at 5:30 |
+| 6:00–8:00 | Opposing entrances, then Scuttler at 8:00 |
+| 9:00–11:00 | Packs through neighbouring gates, then Foreman at 11:00 |
 | 18:00 onward | Larger groups and temporary outages during trails |
 | 25:00 onward | Up to 18 active infected, arriving in groups of up to five |
 
@@ -46,7 +46,7 @@ The Buried is a floor hazard separate from the wave. Preview the animation under
 
 Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, point at the level on the results panel, select it with the trigger, then choose **Same seed**. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
 
-Listen for the supply chime. At level 1, a blue flashlight pickup appears nearby at 34 seconds. Levels 3 and 4 become available at 2:30 and 5:30 through supplies and wave rewards. Level 4 is the maximum you can earn. The previous settings 0–3 are now called levels 1–4 and keep the same brightness.
+At level 1, the first lens appears on the floor at 34 seconds. Levels 3 and 4 become available at 2:30 and 5:30 through supplies and wave rewards. Level 4 is the maximum you can earn. The previous settings 0–3 are now called levels 1–4 and keep the same brightness.
 
 **Test 5 and Test 6** are manual starting presets. They extend beam reach, thin fog while the light is on and suppress all further optics drops. These runs stay out of local rankings. Select a normal level to resume ranked play. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
 
@@ -61,7 +61,7 @@ Listen for the supply chime. At level 1, a blue flashlight pickup appears nearby
 
 Eight infected share three families. Listen for uneven steps and dragging feet. Hush wears a blindfold and freezes briefly the first time the light catches it on approach. Scuttler runs low and weaves until it commits to a sprint.
 
-Walk over supplies and upgrades. Equipment needs confirmation. Upgrades stack during the run, then reset. You get one life and a vest absorbs one hit. After death you can inspect the scene, replay the seed or start a new run. Replaying repeats the initial layout and room order. Movement and combat affect later encounters and which tiles are safe to raise.
+Look for physical objects on the floor. A clear flashlight beam can catch a small reflection. Supplies arrive silently without markers. Walk over consumables and upgrades. Tap grip with an empty hand near equipment in VR, or press E on PC. Upgrades stack during the run, then reset. You get one life and a vest absorbs one hit. After death you can inspect the scene, replay the seed or start a new run. Replaying repeats the initial layout and room order. Movement and combat affect later encounters and which tiles are safe to raise.
 
 The top ten times per size are saved in that browser, with kills breaking ties. Clearing site data clears the records. There is no account, online leaderboard, subscription service or server-side storage.
 
@@ -86,16 +86,23 @@ Point with either controller and press its trigger to select a highlighted butto
 | Change size on the title screen | X |
 | Settings shortcut at the title | Y to open or return |
 | Movement and snap turn | Left and right sticks |
-| Flashlight and beam width | Light-hand trigger and X |
-| Collect equipment | Primary grip |
-| Switch equipment | B |
+| Use a held item | Trigger on that controller |
+| Draw or stow | Tap grip with either hand at the matching slot |
+| Collect equipment | Tap grip with an empty hand near the item |
+| Move flashlight between hand and head | B, or tap grip at your temple |
+| Attach or detach flashlight | Bring your hands close and tap grip on the flashlight hand to attach, or the empty hand to detach |
+| Light power and beam width | Trigger when handheld, X cycles wide, focus and off in any position |
+| Reload | Press A with the other hand free and both controllers tracked. Release any support grip first. |
+| Manage equipment while paused | Select Body slots |
 | Pause or resume | Y |
 | Survival kit | Select Survival kit or press B on the pause menu |
 | Leave VR and keep the run paused | Select Exit VR on the pause menu |
 | End the run without a score | Select End run on the pause menu, then confirm |
 | After death | Select New run, Same seed, Look around or Main menu |
 
-Use the flashlight-hand display to check elapsed time, wave, countdown and supplies. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
+The right hip holds the pistol, the left hip the flare gun, and the chest the SMG. The left shoulder holds the shotgun and the right shoulder the carbine once found. Reach near the front of the shoulder for tracking. A short vibration marks each active slot. Either hand can draw an item. A mounted light goes dark when its item is stowed. Draw it again to recover the light. VR never reloads automatically. Filling the spare hand interrupts an active reload.
+
+Use the wrist opposite your starting hand to check elapsed time, wave, countdown and supplies. When both hands hold weapons the wrist shows left and right counts. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
 
 ## PC
 
@@ -119,7 +126,7 @@ Click **Resume** to capture the mouse again after leaving the tab. If the browse
 
 In a browser with an immersive WebXR headset connected, pause the PC game and choose **Continue in VR**. Stand in a clear space, then resume in the headset. To switch back, press Y and select **Exit VR**. The game stays paused until you choose **Resume**. Exiting through the headset system menu also pauses the run.
 
-Switching views uses the current browser tab. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
+Switching views uses the current browser tab. PC uses conventional single-item controls. Entering VR places the selected item in the preferred hand and starts the light in the other hand, or on the head during a reload. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
 
 ## Build and host
 
@@ -133,6 +140,7 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 - `src/night.js` defines the six conditions, cast and time pressure. `src/progression.js` controls encounter timing, introductions and quiet periods. `src/simulation.js` applies these rules to gates, wave clears and supplies.
 - `src/encounters.js` tracks battery life, switch placement and movement. `src/encounter-art.js` renders switch hardware and broken flooring.
+- `src/body.js` defines the standing slots. `src/vr-gear.js` connects hand poses, item actions and light mounts. `src/salvage.js` renders the floor items.
 - `src/arena.js` handles wall formation, connectivity, collision and navigation. `src/presentation.js` manages rendering, lighting, animation playback and level of detail.
 - `src/enemy-rigs.js` builds the 24-joint skeleton from `scripts/bind.json`. Rebuild the characters after changing the bind hierarchy or weights.
 - `src/gaits.js` defines the step cycles. `src/actions.js` defines strikes, reactions and falls. Both use the pose solver in `src/kinematics.js`. `src/enemy-motion.js` compiles the clips at load time. The viewer and simulation use the same poses, and nearby rendered characters interpolate between simulation frames.
@@ -141,8 +149,10 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 ## Headset release check
 
-1. Use each hand to select a light level, adjust volume and return to the title. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower the flashlight to read the timer, and pause and resume with Y.
+1. Use each hand to select a light level, adjust volume and return to the title. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower your wrist to read the timer, and pause and resume with Y.
 2. Play into multiple room changes. Check the countdown, visibility of enemies under low lighting, positional audio at each gate, and movement around newly raised walls.
 3. Check frame pacing at the 18-enemy cap, with overlapping effects and during a shift. The target is 72 Hz, about 13.9 ms per frame. Record the headset model and browser version alongside results.
 4. Check that tracking loss or an interrupted session pauses play. Finish a run, inspect the scene, replay the seed and verify that the best time persists after a page reload.
 5. In a PC browser with WebXR available, pause, switch to VR, resume, then exit VR. Check position, heading, inventory and timer after each switch. Check mouse capture, field of view and quick slots after returning to PC.
+6. Swap hands via the slots and check each shoulder while looking forward. Repeat after a snap turn. Verify the light goes dark with its stowed item and comes back when drawn. Confirm two occupied hands prevent reloading and collecting equipment. Check both triggers together and after tracking returns.
+7. Compare the same floor item with the beam on, off and behind cover. Confirm there is no supply alert or proximity prompt.

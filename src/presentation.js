@@ -1,8 +1,10 @@
+import { createSalvage } from './salvage.js';
+import { createBodyArt } from './vr-gear.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { clamp, distance, random } from './world.js';
-import { ENEMIES, FLARE_MAX_ACTIVE, GUNS, isSupply, LOOT, signalFlarePower, STEP } from './simulation.js';
+import { ENEMIES, FLARE_MAX_ACTIVE, GUNS, signalFlarePower, STEP } from './simulation.js';
 import { ARENA_DOOR_HEIGHT, ARENA_DOOR_WIDTH, ARENA_HEIGHT } from './arena.js';
 import { reloadMount } from './held-tools.js';
 import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-motion.js';
@@ -214,169 +216,6 @@ function makeThresholdTexture() {
   return texture;
 }
 
-function lootIcon(kind) {
-  const { ctx, texture } = labelCanvas(128, 128);
-  const color = LOOT[kind]?.color || '#d8d8c8';
-  ctx.fillStyle = 'rgba(14, 17, 20, 0.82)';
-  ctx.beginPath();
-  ctx.arc(64, 64, 56, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(64, 64, 56, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const drawBullet = (cx, cy, h, w) => {
-    ctx.fillStyle = '#c8a654';
-    ctx.fillRect(cx - w / 2, cy - h * 0.25, w, h * 0.65);
-    ctx.fillStyle = '#d4824a';
-    ctx.beginPath();
-    ctx.moveTo(cx - w / 2, cy - h * 0.25);
-    ctx.quadraticCurveTo(cx, cy - h * 0.72, cx + w / 2, cy - h * 0.25);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#dfd2a6';
-    ctx.fillRect(cx - w * 0.56, cy + h * 0.35, w * 1.12, h * 0.12);
-  };
-
-  if (['stride','magnet','ward'].includes(kind)) {
-    ctx.font='bold 59px monospace';
-    ctx.textAlign='center';
-    ctx.fillText(({stride:'»',magnet:'+',ward:'◇'})[kind],64,83);
-  } else if (kind === 'ammo') {
-    drawBullet(40, 68, 56, 15);
-    drawBullet(64, 62, 62, 16);
-    drawBullet(88, 68, 56, 15);
-  } else if (kind === 'flareAmmo') {
-    for (const dx of [-16, 16]) {
-      const cx = 64 + dx;
-      ctx.fillStyle = '#d94426';
-      ctx.fillRect(cx - 10, 44, 20, 48);
-      ctx.fillStyle = '#ff9d57';
-      ctx.fillRect(cx - 10, 44, 20, 11);
-      ctx.fillStyle = '#d8b25a';
-      ctx.fillRect(cx - 11, 88, 22, 9);
-    }
-    ctx.fillStyle = '#ffe29c';
-    ctx.beginPath();
-    ctx.arc(64, 30, 8, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'armor1') {
-    ctx.fillStyle = '#6f92ad';
-    ctx.strokeStyle = '#c3ddf2';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(42, 32); ctx.lineTo(52, 32); ctx.lineTo(64, 46); ctx.lineTo(76, 32); ctx.lineTo(86, 32);
-    ctx.lineTo(94, 52); ctx.lineTo(88, 60); ctx.lineTo(90, 96); ctx.lineTo(38, 96); ctx.lineTo(40, 60); ctx.lineTo(34, 52);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillRect(46, 56, 36, 12);
-    ctx.strokeRect(46, 72, 16, 14);
-    ctx.strokeRect(66, 72, 16, 14);
-  } else if (kind === 'pistol') {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(30, 46); ctx.lineTo(96, 46); ctx.lineTo(96, 60); ctx.lineTo(56, 60);
-    ctx.lineTo(46, 92); ctx.lineTo(32, 90); ctx.lineTo(40, 60); ctx.lineTo(30, 60);
-    ctx.closePath();
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeRect(52, 60, 14, 12);
-  } else if (kind === 'shotgun') {
-    ctx.fillStyle = color;
-    ctx.fillRect(26, 50, 74, 9);
-    ctx.fillRect(46, 60, 44, 7);
-    ctx.fillStyle = '#b47c48';
-    ctx.fillRect(54, 61, 22, 8);
-    ctx.beginPath();
-    ctx.moveTo(26, 55); ctx.lineTo(44, 55); ctx.lineTo(38, 78); ctx.lineTo(20, 76);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'smg') {
-    ctx.fillStyle = color;
-    ctx.fillRect(36, 46, 52, 14);
-    ctx.fillRect(88, 50, 14, 6);
-    ctx.fillRect(62, 60, 10, 28);
-    ctx.fillRect(40, 60, 10, 22);
-    ctx.lineWidth = 4;
-    ctx.strokeRect(24, 48, 12, 12);
-  } else if (kind === 'carbine') {
-    ctx.fillStyle = color;
-    ctx.fillRect(34, 49, 68, 9);
-    ctx.fillRect(24, 52, 20, 16);
-    ctx.fillRect(54, 39, 18, 6);
-    ctx.beginPath();
-    ctx.moveTo(64, 58); ctx.lineTo(73, 58); ctx.lineTo(78, 86); ctx.lineTo(68, 86);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'flaregun') {
-    ctx.fillStyle = color;
-    ctx.fillRect(34, 44, 54, 16);
-    ctx.beginPath();
-    ctx.moveTo(38, 60); ctx.lineTo(52, 60); ctx.lineTo(44, 92); ctx.lineTo(30, 90);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#fff0a8';
-    ctx.beginPath();
-    ctx.arc(92, 52, 9, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'light') {
-    // Flashlight optics upgrade: lens barrel + radiating light cone
-    ctx.fillStyle = '#5c7288';
-    ctx.fillRect(26, 56, 32, 16);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(58, 52); ctx.lineTo(68, 46); ctx.lineTo(68, 82); ctx.lineTo(58, 76);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(210, 240, 255, 0.52)';
-    ctx.beginPath();
-    ctx.moveTo(68, 50); ctx.lineTo(106, 30); ctx.lineTo(106, 98); ctx.lineTo(68, 78);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'damage') {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(64, 24); ctx.lineTo(94, 62); ctx.lineTo(76, 62); ctx.lineTo(76, 98);
-    ctx.lineTo(52, 98); ctx.lineTo(52, 62); ctx.lineTo(34, 62);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'pierce') {
-    ctx.fillStyle = '#758290';
-    ctx.fillRect(64, 30, 6, 68);
-    ctx.fillRect(80, 30, 6, 68);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(26, 58); ctx.lineTo(84, 58); ctx.lineTo(84, 48); ctx.lineTo(106, 64);
-    ctx.lineTo(84, 80); ctx.lineTo(84, 70); ctx.lineTo(26, 70);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'reload') {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.arc(64, 64, 28, 0.35 * Math.PI, 1.85 * Math.PI);
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(98, 52); ctx.lineTo(84, 66); ctx.lineTo(76, 44);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    // capacity upgrade: magazine + brass rounds
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 5;
-    ctx.strokeRect(42, 32, 44, 66);
-    ctx.fillStyle = color;
-    for (let i = 0; i < 4; i++) ctx.fillRect(50, 40 + i * 14, 28, 8);
-  }
-  texture.needsUpdate = true;
-  return texture;
-}
-
 export function createPresentation(scene, art, layouts) {
   scene.background = new THREE.Color(0x000000);
   scene.fog = new THREE.Fog(0x030608, 2.5, 12.2);
@@ -439,7 +278,7 @@ export function createPresentation(scene, art, layouts) {
     const far = beam?.testDecay ? Math.max(sight, beam.range * 1.45) : sight;
     scene.fog.far += (far - scene.fog.far) * mix;
     // The room loses power after some clears. Leave the player's light,
-    // flares, pickup markers and shift warnings alone.
+    // flares and shift warnings alone.
     // Late processions sometimes approach under a failed lighting circuit.
     // Ambient intensity fades smoothly and the room clock keeps running.
     const outage = run.time >= 1080 && run.pacing.pattern === 'trail' && nextAt - run.time > 15;
@@ -480,7 +319,9 @@ export function createPresentation(scene, art, layouts) {
   const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 9, 6),
     new THREE.MeshBasicMaterial({ color: 0xf54a36, toneMapped: false, fog: false }));
   dot.visible = false;
-  scene.add(dot);
+  const secondDot = dot.clone();
+  secondDot.material = dot.material.clone();
+  scene.add(dot, secondDot);
 
   const attackerLabel = labelCanvas(256, 64);
   const label = attackerLabel.ctx;
@@ -501,8 +342,12 @@ export function createPresentation(scene, art, layouts) {
     map: burst, color: 0xffcf87, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
   }));
   spark.visible = false;
-  scene.add(spark);
-  const flashState = { muzzle, bounce: muzzleBounce, spark, shot: null };
+  // Two simultaneous flashes share a single dynamic light pair on Quest.
+  const secondSpark = spark.clone();
+  secondSpark.material = spark.material.clone();
+  scene.add(spark, secondSpark);
+  const flashes = [{ spark }, { spark: secondSpark }];
+  let litFlash;
 
   const weaponMount = new THREE.Group();
   const lampMount = new THREE.Group();
@@ -541,9 +386,13 @@ export function createPresentation(scene, art, layouts) {
     });
   }
 
-  const iconTextures = Object.fromEntries(Object.keys(LOOT).map(kind => [kind, lootIcon(kind)]));
+  const props = createSalvage(scene, art, layouts);
+  const bodyArt = createBodyArt(scene, (name, group) => {
+    const m = tool(name, group);
+    m.traverse(n => { if (n.isMesh) n.material = firstPersonMats.get(n.material) || n.material; });
+    return m;
+  }, props);
   const enemyMeshes = new Map();
-  const pickups = new Map();
   const flareSprites = new Map();
   const pool = Object.fromEntries(enemyModels.map(name => [name, []]));
   const effects = [];
@@ -763,8 +612,6 @@ export function createPresentation(scene, art, layouts) {
     }
     for (const visual of enemyMeshes.values()) releaseEnemy(visual);
     enemyMeshes.clear();
-    for (const view of pickups.values()) discardLoot(view);
-    pickups.clear();
     for (const s of flareSprites.values()) {
       s.group.removeFromParent();
       s.halo.material.dispose();
@@ -777,7 +624,7 @@ export function createPresentation(scene, art, layouts) {
     bloodMesh.count = 0;
     bloodMesh.visible = false;
     for (const m of mistPool) { m.active = false; m.sprite.visible = false; }
-    flashState.shot = null;
+    for (const flash of flashes) flash.shot = null;
     arenaGroup = makeArenaView(run.world.arena);
     syncArenaPillars(run.world.arena, run, true);
   }
@@ -872,12 +719,13 @@ export function createPresentation(scene, art, layouts) {
       const leavingShadow = v.mesh.castShadow && !caster;
       if (v.mesh.castShadow!==caster) { v.mesh.castShadow=caster; shadowDirty=true; }
       const skip = d < 12 || (d < 22 && burstPhase(e)) || e.attackAge !== undefined || dead ? 1 : 2;
-      const gun = GUNS[run.player.weapon];
       const initial = !v.poseSignature;
       const sample = frozen || initial || (tick + e.id) % skip === 0 || aimedIds.includes(e.id) ||
-        (d <= gun.range && aims.some(({ origin, ray }) =>
-          (e.x - origin.x) * ray.x + (e.z - origin.z) * ray.z >= 0 &&
-          Math.abs((e.x - origin.x) * ray.z - (e.z - origin.z) * ray.x) <= 1 + d * gun.spread));
+        aims.some(({ origin, ray, item }) => {
+          const gun = GUNS[item ?? run.player.weapon];
+          return d <= gun.range && (e.x - origin.x) * ray.x + (e.z - origin.z) * ray.z >= 0 &&
+          Math.abs((e.x - origin.x) * ray.z - (e.z - origin.z) * ray.x) <= 1 + d * gun.spread;
+        });
       if (dead) {
         v.character.position.y = -clamp((run.time - e.diedAt - 7) * 0.3, 0, 0.34);
         if (e.headshot && !v.headPopped) {
@@ -921,77 +769,6 @@ export function createPresentation(scene, art, layouts) {
       }
     }
     for (const [id, v] of enemyMeshes) if (!desired.has(id)) { releaseEnemy(v); enemyMeshes.delete(id); }
-  }
-
-  function discardLoot(view) {
-    view.group.removeFromParent();
-    view.icon.material.dispose();
-  }
-
-  const lootSpot = v3(0, 0, 0);
-  function coneReaches(world, from, ray, tx, ty, tz, range, cosAngle) {
-    const dx = tx - from.x, dy = ty - from.y, dz = tz - from.z;
-    const d = Math.hypot(dx, dy, dz);
-    if (d > range) return false;
-    const along = dx * ray.x + dy * ray.y + dz * ray.z;
-    if (along <= cosAngle * d) return false;
-    lootSpot.set(tx, ty, tz);
-    return world.clear(from, lootSpot);
-  }
-
-  function updateLoot(run, beam, flashLitIntensity) {
-    const desired = new Set();
-    const p = run.player;
-    const flashBoost = flashLitIntensity > 0 ? clamp(flashLitIntensity / 3.5, 0, 1) : 0;
-    const cosAngle = beam ? Math.cos(beam.angle) : 1;
-    for (const item of run.loot) {
-      const d = distance(item, p);
-      if (item.lost || d > 22) continue;
-      desired.add(item.id);
-      let view = pickups.get(item.id);
-      if (!view) {
-        const group = new THREE.Group();
-        let model = null;
-        if (item.kind in GUNS) {
-          model = art[item.kind].scene.clone();
-          const sc = item.kind === 'pistol' || item.kind === 'flaregun' ? 1.32 : 0.96;
-          model.scale.setScalar(sc);
-          model.position.set(0, 0.22, 0);
-          model.rotation.set(0.16, 0, 0.14);
-          model.traverse(node => {
-            if (!node.isMesh) return;
-            node.material = firstPersonMats.get(node.material) || node.material;
-          });
-          group.add(model);
-        }
-        const icon = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: iconTextures[item.kind], color: 0xffffff, depthWrite: false, transparent: true, toneMapped: false,
-        }));
-        group.add(icon);
-        scene.add(group);
-        group.position.set(item.x, item.y, item.z);
-        view = { group, icon, model };
-        pickups.set(item.id, view);
-      }
-      const distFade = clamp((18 - d) / 6, 0, 1);
-      const beamLit = beam && coneReaches(run.world, beam.origin, beam.ray, item.x, item.y + 0.4, item.z, beam.range, cosAngle);
-      const flareLit = run.signalFlares.some(f => Math.hypot(f.x - item.x, f.z - item.z) < 8);
-      view.group.position.set(item.x,item.y,item.z);
-      const strength = Math.max(isSupply(item.kind) ? .26 : .83, beamLit ? 0.92 : 0, flareLit ? 0.85 : 0, flashBoost * (d < 12 ? 0.92 : 0)) * distFade;
-      view.icon.visible = strength > 0.02;
-      view.icon.material.opacity = strength;
-      if (view.model) {
-        view.model.visible = distFade > 0.02;
-        view.model.rotation.y = run.time * 0.9 + item.x;
-        view.icon.position.y = 0.56;
-        view.icon.scale.set(0.36, 0.36, 1);
-      } else {
-        const scale = item.kind==='light' ? .56 : isSupply(item.kind) ? 0.30 : 0.44;
-        view.icon.scale.set(scale, scale, 1);
-        view.icon.position.y = 0.36;
-      }
-    }
-    for (const [id, view] of pickups) if (!desired.has(id)) { discardLoot(view); pickups.delete(id); }
   }
 
   function spawnBlood(event) {
@@ -1063,11 +840,11 @@ export function createPresentation(scene, art, layouts) {
   function events(batch) {
     for (const event of batch) {
       if (event.type === 'doorBurst') { for(const id of event.doors) gatePulse[id]=1.35; }
-      else if (event.type === 'shot') {
-        flashState.shot = { ...event, elapsed: 0, fresh: true };
-        if (quality > 1) debris({ x: event.x, y: event.y, z: event.z }, event.weapon);
-      } else if (event.type === 'dry' && event.spark) {
-        flashState.shot = { ...event, weapon: 'dry', blocked: false, elapsed: 0, fresh: true };
+      else if (event.type === 'shot' || (event.type === 'dry' && event.spark)) {
+        const flash = flashes[event.hand === 'left' ? 1 : 0];
+        flash.shot = { ...event, weapon: event.weapon ?? 'dry', elapsed: 0, fresh: true };
+        if (event.type === 'shot' || !litFlash?.shot) litFlash = flash;
+        if (event.type === 'shot' && quality > 1) debris(event, event.weapon);
       } else if (event.type === 'impact' || event.type === 'dotHit') {
         debris(event);
       } else if (event.type === 'deflect') {
@@ -1078,7 +855,8 @@ export function createPresentation(scene, art, layouts) {
 
   function updateTools(run, dt, settings, tracking, active, inspecting, stereo, calibration, beam) {
     const p = run.player, gun = guns[p.weapon];
-    const showHands = active || inspecting;
+    bodyArt(p, tracking, active);
+    const showHands = (active || inspecting) && !tracking.body;
     for (const [k, m] of Object.entries(guns)) m.visible = k === p.weapon;
     weaponAnchor.visible = (showHands || calibration) && !!tracking.weapon;
     lampAnchor.visible = showHands && !!tracking.lamp;
@@ -1112,7 +890,8 @@ export function createPresentation(scene, art, layouts) {
     if (pump) pump.position.z = tracking.pumpTravel;
     const breech = gun.getObjectByName('Breech');
     if (breech) breech.rotation.x = -1.03 * dip;
-    updateFlash(flashState, currentRun.world, dt, settings, active);
+    muzzle.intensity = muzzleBounce.intensity = 0;
+    for (const flash of flashes) updateFlash(flash, currentRun.world, dt, settings, active);
     const power = 0.72 + 0.28 * clamp(p.battery / 0.16, 0, 1);
     updateLamp(lamp, beam, power);
     const litByLamp = lamp.intensity > 0 || calibration;
@@ -1193,15 +972,14 @@ export function createPresentation(scene, art, layouts) {
   }
 
   function updateFlash(flash, world, dt, settings, active) {
-    const { muzzle, bounce, spark, shot } = flash;
-    muzzle.intensity = 0;
-    bounce.intensity = 0;
+    const { spark, shot } = flash;
+    const bounce = muzzleBounce;
     spark.visible = false;
     if (!active || !shot) { flash.shot = null; return; }
     const tuning = flashTuning[shot.weapon] || flashTuning.pistol;
     if (shot.elapsed >= tuning.duration) { flash.shot = null; return; }
     const o = v3(shot.x, shot.y, shot.z), ray = v3(shot.ray.x, shot.ray.y, shot.ray.z);
-    if (shot.fresh && !shot.blocked) {
+    if (flash === litFlash && shot.fresh && !shot.blocked) {
       const range = shot.range || 20;
       const cover = world.raycast(o, ray, range);
       muzzle.distance = cover ? Math.max(0.25, cover.t + 0.25) : range;
@@ -1214,9 +992,11 @@ export function createPresentation(scene, art, layouts) {
     }
     const fade = Math.max(0, 1 - shot.elapsed / tuning.duration);
     const reduced = settings.reducedFlashes ? 0.32 : 1;
-    muzzle.intensity = shot.blocked ? 0 : tuning.power * fade ** 1.35 * reduced;
-    bounce.intensity = shot.blocked ? 0 : tuning.bouncePower * fade ** 1.45 * reduced;
-    bounce.color.setHex(shot.weapon === 'dry' ? 0xff7b28 : 0xffb874);
+    if (flash === litFlash) {
+      muzzle.intensity = shot.blocked ? 0 : tuning.power * fade ** 1.35 * reduced;
+      bounce.intensity = shot.blocked ? 0 : tuning.bouncePower * fade ** 1.45 * reduced;
+      bounce.color.setHex(shot.weapon === 'dry' ? 0xff7b28 : 0xffb874);
+    }
     spark.position.copy(o).addScaledVector(ray, shot.blocked ? 0 : 0.095);
     spark.material.opacity = Math.max(0, 1 - shot.elapsed / Math.min(0.08, tuning.duration)) * 0.92 * reduced;
     spark.material.rotation = shot.elapsed * 11;
@@ -1238,7 +1018,7 @@ export function createPresentation(scene, art, layouts) {
   }
 
   function update(run, dt, settings, tracking,
-      { active, inspecting, stereo, calibration, menu, beam, aimHit, aim, viewpoint, enemyAlpha }) {
+      { active, inspecting, stereo, calibration, menu, beam, aimHits = [], aims = [], viewpoint, enemyAlpha }) {
     if (run !== currentRun) reset(run);
     const p = run.player;
     const frozen = run.status !== 'playing';
@@ -1246,11 +1026,12 @@ export function createPresentation(scene, art, layouts) {
     arenaGroup.userData.dust.position.y=.09*Math.sin(run.time*.81);
     arenaGroup.userData.dust.rotation.y=run.time*.006;
     mood(run, settings, dt, beam);
-    updateEnemies(run, dt, [aimHit?.e?.id], [aim].filter(Boolean), enemyAlpha, frozen);
+    updateEnemies(run, dt, aimHits.map(hit => hit?.e?.id), aims, enemyAlpha, frozen);
     updateTools(run, dt, settings, tracking, active, inspecting, stereo, calibration, beam);
     updateSignals(run);
-    updateLoot(run, beam, Math.max(flashState.bounce.intensity, flashState.muzzle.intensity * 0.05));
-    updateAimDot(dot, aimHit, viewpoint);
+    props.update(run, beam);
+    updateAimDot(dot, aimHits[0], viewpoint);
+    updateAimDot(secondDot, aimHits[1], viewpoint);
 
     const attacker = inspecting ? run.death?.attacker : null;
     attackerMarker.visible = Boolean(attacker && viewpoint);

@@ -6,8 +6,8 @@ import { addEnemy, createRun, setLoot, STEP, stepRun } from '../src/simulation.j
 
 test('room effects respect the opening and ordinary infected remain in the mix', () => {
   for (const room of ROOMS) {
-    assert.deepEqual(familyWeights(179, room), { shambler: 1, shrieker: 0, brute: 0 });
-    assert.equal(familyWeights(419, room).brute, 0);
+    assert.deepEqual(familyWeights(debuts.shrieker - 1, room), { shambler: 1, shrieker: 0, brute: 0 });
+    assert.equal(familyWeights(debuts.brute - 1, room).brute, 0);
     for (const time of [420, 720, 1500, 3600, 7200]) {
       const { shambler, shrieker, brute } = familyWeights(time, room);
       assert.ok(shambler >= .36 && shrieker > 0 && brute > 0);
@@ -15,8 +15,8 @@ test('room effects respect the opening and ordinary infected remain in the mix',
     }
   }
   const clocks = [0, 72, 110, 300, 480, 720, 1080, 1500, 3000];
-  assert.deepEqual(clocks.map(t => paceAt(t).active), [2, 3, 4, 6, 7, 9, 13, 18, 18]);
-  assert.deepEqual(clocks.map(t => paceAt(t).group), [1, 1, 1, 2, 2, 3, 4, 5, 5]);
+  assert.deepEqual(clocks.map(t => paceAt(t).active), [2, 3, 4, 7, 9, 11, 15, 18, 18]);
+  assert.deepEqual(clocks.map(t => paceAt(t).group), [1, 1, 1, 2, 3, 3, 4, 5, 5]);
 });
 
 test('even instant clears respect solo debuts, unpredictable quiet and the independent shift clock', () => {

@@ -1,14 +1,15 @@
+import { HANDS, slots, inHand, otherHand, isTool } from './body.js';
 import { ARENA_SIZES } from './difficulty.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 import { formatTime } from './records.js';
-import { lightName, OPTICS } from './simulation.js';
+import { GUNS, lightName, OPTICS } from './simulation.js';
 
 // Canvas pixels are also the pointer hit coordinates. All pages use the same
 // physical panel, including when a setting changes or a submenu opens.
 export const WIDTH = 1024, HEIGHT = 597;
 const paper = '#f7f1e7', muted = '#c3c8ca', red = '#ff7869', mint = '#8ae5ce';
 const switches = [
-  ['wristDisplay', 'Wrist display'], ['leftHanded', 'Left-handed tools'],
+  ['wristDisplay', 'Wrist display'], ['leftHanded', 'Start left-handed'],
   ['visibility', 'Brighter night'], ['reducedFlashes', 'Reduced flashes'],
   ['laserDot', 'Laser dot'],
 ];
@@ -45,6 +46,7 @@ export function menuLayout(page, state) {
       button('exit', 'Exit VR', 550, 339, 250, 81);
       button('settings', 'Settings', 44, 435, 370, 76);
       button('viewer', 'Zombie viewer', 430, 435, 370, 76);
+      button('controls', 'Controls', 816, 435, 164, 76);
       note('Point with either controller and press its trigger.    Y pauses a run.');
       break;
     case 'settings':
@@ -72,8 +74,60 @@ export function menuLayout(page, state) {
       pair(212, ['resume', weaponTracked ? 'Resume' : 'Reconnect controller', weaponTracked ? 'primary' : 'disabled'], ['settings', 'Settings']);
       pair(306, ['kit', 'Survival kit'], ['angle', 'Gun angle']);
       pair(400, ['exit', 'Exit VR'], ['end', 'End run', 'danger']);
-      note('Y   Resume      /      B   Survival kit');
+      button('gear', 'Body slots', 44, 494, 460, 70);
+      button('controls', 'Controls', 520, 494, 460, 70);
       break;
+    case 'controls': {
+      title('Standing controls');
+      button('back', 'Back', 792, 23, 188, 61, 'primary');
+      const lines = [
+        ['Grip', 'Tap at a slot to draw or return gear. Either hand works.'],
+        ['Hips', 'Left · Flare gun      /      Right · Pistol'],
+        ['Shoulders', 'Left · Shotgun      /      Right · Carbine      /      Chest · SMG'],
+        ['Flashlight', 'B moves it to your head or a free hand. X cycles the beam.'],
+        ['Clip light', 'Bring hands close. Tap grip on the light or empty hand.'],
+        ['Trigger', 'Use the item in that hand or activate a wall switch.'],
+        ['Pick up', 'Tap grip with an empty hand near floor gear.'],
+        ['Reload', 'A needs a free hand. Release the support grip first.'],
+        ['Move / turn', 'Left stick / right stick. Stay inside your play area.'],
+        ['Pause', 'Y opens the menu. Body slots lets you manage both hands.'],
+      ];
+      lines.forEach(([a,b],i) => {
+        label(a, 44, 126+i*47, 25, mint, 187);
+        label(b, 245, 126+i*47, 25, paper, 734);
+      });
+      break;
+    }
+    case 'gear': {
+      const body = run.player.body;
+      title('Body slots');
+      button('back', 'Back', 792, 23, 188, 61, 'primary');
+      if (!body) break;
+      label('Choose the hand to draw or put away each item.', 44, 103, 23, muted);
+      let y = 133;
+      for (const [id, name] of Object.entries(slots)) {
+        const owner = inHand(body, id), owned = Object.hasOwn(run.player.magazines,id);
+        label(name, 44, y+31, 23, muted, 192);
+        label(owned ? GUNS[id].name : 'Empty', 249, y+31, 24, owned ? paper : muted, 225);
+        for (const [i,h] of HANDS.entries()) {
+          const current = owner === h;
+          const disabled = !owned || (!current && (owner || body[h]));
+          button(h+':'+id, (current ? 'Stow ' : 'Draw ') + h, 494+i*250, y, 235, 60,
+            current ? 'selected' : disabled ? 'disabled' : '');
+        }
+        y += 66;
+      }
+      const held = inHand(body, 'lamp');
+      const status = held ? held + ' hand' : body.mount === 'head' ? 'head' : GUNS[body.mount].name;
+      label('Light  /  ' + status, 44, 508, 24, mint, 432);
+      const hand = held || inHand(body, body.mount);
+      const canClip = hand && (held ? isTool(body[otherHand(hand)]) : !body[otherHand(hand)]);
+      const canMove = body.mount === 'head' ? !body.left || !body.right : hand;
+      button('head', body.mount === 'head' ? 'To hand' : 'To head', 494, 477, 235, 62, canMove ? '' : 'disabled');
+      button((held || otherHand(hand))+':clip', held ? 'Clip light' : 'Unclip light', 744, 477, 235, 62, canClip ? '' : 'disabled');
+      label('A clipped light goes dark while its item is stowed.',44,566,21,muted);
+      break;
+    }
     case 'end':
       title('End this run?');
       label('You will return to the title without a score.', 44, 111, 26, muted);

@@ -1,6 +1,8 @@
+import { enterBody, leaveBody, handleSlot, toggleHead } from './body.js';
+import { createHands } from './vr-gear.js';
 import * as THREE from 'three';
 import {
-  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
+  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
 import { createPresentation, loadArt } from './presentation.js';
 import { groundWarning } from './encounters.js';
@@ -23,7 +25,6 @@ const showPerformance = qs.has('perf');
 const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const settings = loadSettings();
 const held = new Set(), queued = {};
-const shownTips = new Set();
 const audio = createAudio();
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.044, 125);
@@ -52,6 +53,7 @@ const art = await loadArt();
 const layouts = toolLayouts(art);
 const presentation = createPresentation(scene, art, layouts);
 const handling = createGunHandling();
+const hands = createHands(xr, layouts, settings);
 try { renderer.compile(scene, camera); } catch {}
 $('start').disabled = false;
 $('start').textContent = touch ? 'Play on screen' : 'Play on PC';
@@ -75,10 +77,10 @@ let yaw = 0.20, pitch = -0.026, roomX = 0, roomZ = 0;
 let joystick = { x: 0, y: 0 }, desktopFire = false, touchFire = false, inspectDrag = false, dragDistance = 0;
 let focusHeld = false, focusAmount = 0, lastWheelAt = -Infinity;
 let lastTime, accumulator = 0, hudAt = -1;
-let notice = '', noticeUntil = 0, deflectHintAt = -5, headTrackedAt = 0, deathAt = 0, menuRevision = 0, useMouseDrag = false;
+let notice = '', noticeUntil = 0, headTrackedAt = 0, deathAt = 0, menuRevision = 0, useMouseDrag = false;
 let quality = 3, perfElapsed = 0, perfFrames = 0, stableWindows = 0, missed = 0, maxFrame = 0, perfSample = null;
 const perfTimes = [];
-let aimHit = null, shotgunFiredAt = -Infinity, calibrating = false, mapMode = false;
+let shotgunFiredAt = -Infinity, calibrating = false, mapMode = false;
 const direction0 = new THREE.Vector3(0, 0, -1);
 const vertical = new THREE.Vector3(0, 1, 0);
 const text = (id, value) => { $(id).textContent = value; };
@@ -111,6 +113,7 @@ function setPhase(next) {
   xr.hidePanel();
   if (next !== 'paused') mapMode = false;
   handling.reset(run.player.weapon, !!xr.active);
+  hands.reset(run.player);
   menuRevision++;
   const running = phase === 'playing', inspecting = phase === 'inspect', isXR = !!xr.active;
   document.body.classList.toggle('viewing', phase === 'viewer');
@@ -158,11 +161,11 @@ function start(seed = rapidSeed()) {
     startingLight: settings.startingLight,
     populate: true,
   });
+  if (xr.active) enterBody(run.player, settings.leftHanded);
   yaw = pitch = roomX = roomZ = 0;
   runId = rapidSeed();
   shotgunFiredAt = -Infinity;
-  notice = '';
-  deflectHintAt = -5;
+  notice = ''; noticeUntil = 0;
   hudAt = -1;
   quality = 3;
   perfElapsed = perfFrames = stableWindows = missed = maxFrame = 0;
@@ -173,10 +176,6 @@ function start(seed = rapidSeed()) {
   void audio.unlock();
   setPhase('playing');
   if (!xr.active) pointerLock();
-  if (!shownTips.has('floor')) {
-    shownTips.add('floor');
-    setNotice('Sweep the floor with your flashlight', 3.3);
-  } else setNotice('Wave 1   ·   Survive as long as you can', 2.5);
   updateHUD(true);
 }
 
@@ -498,6 +497,7 @@ renderer.xr.addEventListener('sessionstart', () => {
   xr.reset(transfer ? yaw : null);
   headTrackedAt = performance.now();
   lastTime = undefined;
+  if (transfer) enterBody(run.player, settings.leftHanded);
   if (transfer) pause('Stand in a clear space. Your run is paused.');
   else showHome();
 });
@@ -505,6 +505,7 @@ renderer.xr.addEventListener('sessionstart', () => {
 renderer.xr.addEventListener('sessionend', () => {
   const facing = xr.orientation();
   xr.finish();
+  leaveBody(run.player);
   document.body.classList.remove('xr');
   lastTime = undefined;
   resizeScreen();
@@ -692,6 +693,8 @@ function desktopView(lead) {
 function trackedView(stereo, lead) {
   const p = run.player, view = stereo ? xr.sync(p) : desktopView(lead);
   lead ??= 0;
+  if (stereo && p.body && !calibrating && view.view && phase !== 'inspect')
+    return hands.resolve(p, view, lead, rig.quaternion, run.time);
   const kind = p.weapon, layout = layouts[kind];
   view.tracking.weapon = heldPose(view.tracking.weapon, stereo);
   view.tracking.lamp = heldPose(view.tracking.lamp, stereo);
@@ -721,33 +724,22 @@ function handleEvent(batch) {
   audio.events(batch, run);
   presentation.events(batch);
   for (const event of batch) {
-    if (event.type === 'digEscape') setNotice('The digging stopped', 1.5);
-    else if (event.type === 'dry') {
-      setNotice(event.reason, 1.4);
-      xr.haptic('dry', settings);
-    } else if (event.type === 'pickup') setNotice(event.message, 3.0);
-    else if (event.type === 'weaponSwitch') setNotice(GUNS[event.weapon].name, 1.25);
-    else if (event.type === 'supply') {
-      setNotice(event.kind === 'light' ? 'Walk over the blue optics to extend your light' : LOOT[event.kind].name + ' nearby', 2.8);
-    } else if (event.type === 'shiftWarning') {
-      setNotice('Shift in 3 seconds', 2.8);
-    } else if (event.type === 'wallBump') {
-      xr.haptic('wallBump', settings);
-    } else if (event.type === 'earthShift') {
-      xr.haptic('earthShift', settings);
-      if (!run.pacing.quiet) setNotice(run.arenaShift.room.name + '   /   ' + run.arenaShift.room.hint, 3);
-    } else if (event.type === 'waveClear' && !event.quiet) {
-      setNotice(`Wave ${event.wave} clear   ·   Collect supplies`, 4.5);
-    } else if (event.type === 'waveStart' && !event.quiet) {
-      setNotice(`Wave ${event.wave}   ·   Listen for the gates`, 2.8);
+    if (event.type === 'dry') {
+      if (!xr.active) setNotice(event.reason, 1.2);
+      if (event.hand) xr.pulse(event.hand);
+    } else if (event.type === 'pickup') {
+      if (xr.active) xr.pulse(event.hand || (settings.leftHanded ? 'right' : 'left'), .18);
+    } else if (event.type === 'wallBump' || event.type === 'earthShift') {
+      xr.haptic(event.type, settings);
     } else if (event.type === 'shot') {
-      if (event.weapon === 'shotgun') shotgunFiredAt = run.time;
-      if (event.weapon === 'flaregun') shownTips.add('flare');
-      handling.kick(settings.leftHanded);
-      xr.haptic(event.weapon, settings, handling.braced, false);
+      if (event.hand) hands.shot(event, run.time);
+      else {
+        if (event.weapon === 'shotgun') shotgunFiredAt = run.time;
+        handling.kick(settings.leftHanded);
+      }
     } else if (event.type === 'armorHit') {
       xr.haptic('armor', settings);
-      setNotice(event.armor ? 'Armor took the hit' : 'Armor broke');
+      if (!xr.active) setNotice('Armor broke', 1.2);
     } else if (event.type === 'death') inspectDeath();
   }
 }
@@ -783,11 +775,8 @@ function updateHUD(force = false) {
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));
   $('armor').setAttribute('aria-label', p.armor + ' armor charges');
   text('notice', groundWarning(run) || (run.time < noticeUntil ? notice : perfReport()));
-  $('offer').hidden = !run.offer && !run.panelTarget;
+  $('offer').hidden = !run.panelTarget;
   if (run.panelTarget) text('offer', panelPrompt(touch ? 'TAP USE' : 'CLICK / E'));
-  else if (run.offer) {
-    text('offer', (touch ? 'EQUIP' : 'E TO EQUIP') + ' · ' + LOOT[run.offer.kind].name);
-  }
   const reload = p.reload;
   $('reload-meter').hidden = !reload;
   $('touch-cycle').disabled = Object.keys(p.magazines).length < 2;
@@ -797,7 +786,7 @@ function updateHUD(force = false) {
 
 function xrUI(sample, trackedView) {
   const hand = xr.active && sample && phase === 'playing' && settings.wristDisplay
-    ? trackedView.tracking.support || trackedView.tracking.lamp : null;
+    ? trackedView.tracking.hands?.[settings.leftHanded ? 'right' : 'left'] || trackedView.tracking.lamp : null;
   xr.drawWatch(run, hand, trackedView.view);
   if (!xr.active || !sample || !trackedView.view) {
     xr.drawAimPreview(null);
@@ -811,8 +800,8 @@ function xrUI(sample, trackedView) {
   }
   if (phase === 'playing') {
     xr.hidePanel();
-    const target = run.panelTarget ? panelPrompt('TRIGGER') : run.offer && 'GRIP  ·  ' + LOOT[run.offer.kind].name;
-    xr.drawPrompt(groundWarning(run, true) || target || (run.time < noticeUntil ? notice : perfReport()), trackedView.view);
+    const target = run.panelTarget && run.panelTarget.start == null ? 'TRIGGER  ·  AUX LIGHT' : '';
+    xr.drawPrompt(groundWarning(run) || target || perfReport(), trackedView.view);
     return;
   }
   xr.drawPrompt('', trackedView.view);
@@ -859,6 +848,8 @@ function xrMenuInput(sample) {
     case 'exit': return void leaveVR();
     case 'resume': if (sample.weaponTracked) resume(); return;
     case 'kit': return openMapView();
+    case 'controls':
+    case 'gear':
     case 'settings':
     case 'end': menuPage = key; return;
     case 'angle':
@@ -870,6 +861,13 @@ function xrMenuInput(sample) {
       if (mapMode) return openMapView();
       menuPage = calibrating && returnToSettings ? 'settings' : '';
       calibrating = returnToSettings = false;
+      return;
+    case 'left':
+    case 'right':
+      if (handleSlot(run.player, key, value)) { menuRevision++; xr.pulse(key); }
+      return;
+    case 'head':
+      if (toggleHead(run.player, settings.leftHanded ? 'right' : 'left')) menuRevision++;
       return;
     case 'light': return setStartingLight(Number(value));
     case 'size':
@@ -924,10 +922,12 @@ function simulate(t, sample, stereo) {
       yaw: sample?.yaw, eyeHeight: sample?.eyeHeight, panelRays: sample?.panelRays,
       fireHeld: sample?.fireHeld, moveX: sample?.moveX, moveZ: sample?.moveZ, walk: sample?.walk,
     } : desktopInput();
-    handling.advance(STEP);
+    if (stereo) hands.advance(STEP);
+    else handling.advance(STEP);
     const aimed = trackedView(stereo);
     const input = {
       ...state, ...queued, roomX, roomZ,
+      ...(stereo ? hands.actions(sample, queued, aimed.tracking) : {}),
       aim: aimed.aim, lamp: aimed.beam,
       weaponUnavailable: stereo && !aimed.aim,
       lampUnavailable: stereo && !aimed.beam,
@@ -937,20 +937,7 @@ function simulate(t, sample, stereo) {
     const weapon = run.player.weapon;
     const batch = stepRun(run, input);
     handleEvent(batch);
-    // Short cues in the quiet gaps only. Never cover a pickup or warning.
-    if (run.time >= noticeUntil && run.time < 16) {
-      const crossed = t => run.time >= t && run.time - STEP < t;
-      if (crossed(5) && !shownTips.has('gate')) {
-        shownTips.add('gate');
-        setNotice('Listen for the gate, then the footsteps', 2.8);
-      }
-      if (crossed(12) && !shownTips.has('flare') && !run.signalFlares.length && run.player.weapon !== 'flaregun') {
-        const key = stereo ? 'B' : touch ? 'Cycle' : '2';
-        shownTips.add('flare');
-        setNotice('Shots light the room briefly   ·   ' + key + ' for flares', 3.2);
-      }
-    }
-    if (weapon !== run.player.weapon) {
+    if (!stereo && weapon !== run.player.weapon) {
       handling.reset(run.player.weapon, stereo && sample?.supportGrip !== false);
     }
   }
@@ -979,9 +966,7 @@ function frame(now, xrFrame) {
         else if (!sample.weaponTracked && sample.missingFor > 0.5) pause('Weapon controller tracking was lost.');
         else {
           if (sample.panelClick) queued.panelClick = sample.panelClick;
-          for (const key of ['reload', 'cycleWeapon', 'fire', 'toggleLight', 'toggleBeam', 'interact']) {
-            if (sample[key]) queued[key] = true;
-          }
+          hands.input(run.player, sample, queued, elapsed);
           roomX += sample.roomX; roomZ += sample.roomZ;
         }
       }
@@ -992,25 +977,20 @@ function frame(now, xrFrame) {
   const dt = Math.min(0.09, elapsed);
   measure(elapsed, stereo);
   if (!stereo) screenProjection(dt);
-  if (stereo && phase === 'playing') {
-    const kind = run.player.weapon;
-    const tracking = { weapon: heldPose(sample?.tools.weapon, true), lamp: heldPose(sample?.tools.lamp, true) };
-    handling.updateBrace(kind, tracking, layouts[kind], settings, true, sample?.supportGrip ?? null, elapsed);
-  }
   if (phase === 'playing' && (!stereo || xr.active.visibilityState === 'visible')) {
     simulate(previous === phase && (!stereo || sample) ? dt : 0, sample, stereo);
   }
 
   const view = trackedView(stereo, accumulator);
   const active = phase === 'playing', inspecting = phase === 'inspect', p = run.player;
-  const laser = active && settings.laserDot;
-  aimHit = laser && !p.reload && view.aim ? traceAim(run, view.aim) : null;
+  const aims = !active ? [] : view.tracking.aims ? Object.values(view.tracking.aims) : [view.aim].filter(Boolean);
+  const aimHits = settings.laserDot && !p.reload ? aims.map(aim => traceAim(run, aim)) : [];
   const lightsActive = (active || inspecting) && p.flashlight;
   const beam = lightsActive ? resolvePlayerBeam(run, view.beam, view.view?.position) : null;
 
   presentation.update(run, dt, settings, view.tracking, {
     active, inspecting, stereo, calibration: calibrating, menu: phase === 'menu' && !stereo, beam,
-    aim: active ? view.aim : null, aimHit,
+    aims, aimHits,
     viewpoint: view.view?.position,
     enemyAlpha: active ? clamp(accumulator / STEP, 0, 1) : 1,
   });

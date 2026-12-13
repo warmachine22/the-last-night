@@ -66,8 +66,8 @@ test('a missed first lens grants a little more time, without stalling the gates'
     return gates;
   }
   const taken = timings(true), missed = timings(false);
-  assert.ok(taken[1] >= 37 && missed[1] >= 42);
-  assert.ok(missed[1] - taken[1] > 4);
+  assert.ok(taken[1] >= 36 - STEP && missed[1] >= 39 - STEP);
+  assert.ok(missed[1] - taken[1] >= 3 - STEP);
   assert.deepEqual(timings(false), missed);
 });
 
@@ -90,9 +90,9 @@ test('fast clears still get two waves of single shamblers with time to listen', 
     }
     assert.equal(run.wave.number, 3);
     assert.deepEqual(cast, Array(7).fill('shambler'));
-    assert.ok(gates[1] >= 37 - STEP);
+    assert.ok(gates[1] >= 32 - STEP);
     for (let i = 1; i < gates.length; i++) {
-      const minimum = i === 3 ? 7.5 : gates[i - 1] < 60 ? 14 : 11;
+      const minimum = i === 3 ? 6 : gates[i - 1] < 60 ? 11 : 8;
       assert.ok(gates[i] - gates[i - 1] >= minimum - STEP);
     }
   }

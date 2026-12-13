@@ -6,14 +6,15 @@ import { clamp, random } from './world.js';
 // clock threshold never releases a whole wave. Group limits are hard ceilings.
 const stages = [
   // time, seconds between groups, live limit, group limit, runner weight, brute weight
-  [   0, 16.0,  2, 1, .00, .00],
-  [  72, 15.0,  3, 1, .00, .00],
-  [ 110, 13.5,  4, 1, .00, .00],
-  [ 300,  9.0,  6, 2, .15, .00],
-  [ 480,  6.8,  7, 2, .22, .08],
-  [ 720,  5.0,  9, 3, .26, .13],
-  [1080,  3.7, 13, 4, .29, .17],
-  [1500,  2.7, 18, 5, .32, .20],
+  [   0, 15.0,  2, 1, .00, .00],
+  [  60, 13.0,  3, 1, .00, .00],
+  [ 110, 11.8,  4, 1, .04, .00],
+  [ 180, 10.0,  5, 2, .12, .00],
+  [ 300,  8.0,  7, 2, .19, .05],
+  [ 480,  6.0,  9, 3, .24, .10],
+  [ 720,  4.6, 11, 3, .29, .15],
+  [1080,  3.2, 15, 4, .33, .19],
+  [1500,  2.4, 18, 5, .36, .21],
   [2100,  1.9, 18, 5, .34, .23],
   [3000,  1.4, 18, 5, .36, .24],
 ];
@@ -29,9 +30,9 @@ export function paceAt(time) {
 
 // First eligible gate, including overtime. No asset is locked in the viewer.
 export const debuts = {
-  shambler: 0, 'shambler-alt': 0, 'shambler-hush': 90,
-  shrieker: 180, 'shrieker-alt': 330, brute: 420,
-  'shrieker-scuttler': 600, 'brute-alt': 840,
+  shambler: 0, 'shambler-alt': 0, 'shambler-hush': 72,
+  shrieker: 135, 'shrieker-alt': 240, brute: 330,
+  'shrieker-scuttler': 480, 'brute-alt': 660,
 };
 const introductions = Object.keys(debuts).filter(id => debuts[id] > 0);
 
@@ -45,20 +46,20 @@ export function createPacing(seed) {
 
 export function nextPattern(run) {
   const { time, pacing } = run;
-  if (time + 1e-7 < 300) return 'hunt';
+  if (time + 1e-7 < 180) return 'hunt';
   const choices = ['hunt', 'trail'];
-  if (time + 1e-7 >= 480) choices.push('crossing');
-  if (time + 1e-7 >= 720) choices.push('pack');
+  if (time + 1e-7 >= 360) choices.push('crossing');
+  if (time + 1e-7 >= 540) choices.push('pack');
   const available = choices.filter(p => p === 'hunt' || p !== pacing.pattern);
   return available[Math.floor(pacing.draw() * available.length)];
 }
 
 export function gateLimit(run) {
   const { time, player, arenaShift } = run;
-  // Leave the first approach, shift and supply chime room to be heard.
+  // Let the first lone arrival and the sound of the first shift breathe.
   if (time < 180 && (arenaShift.nextAt - time <= 4 || arenaShift.moving)) return 0;
-  if (time >= 30 && time < 37) return 0;
-  if (time < (player.upgrades.light ? 37 : 42)) return 1;
+  if (time >= 30 && time < 32) return 0;
+  if (time < (player.upgrades.light ? 36 : 39)) return 1;
   return Math.min(MAX_ACTIVE_ZOMBIES, paceAt(time).active);
 }
 
@@ -70,8 +71,11 @@ export function nextGap(run, count) {
   // A trail is a series of footsteps following each other through one area.
   // Leave more space after a large group breaks through together.
   const spacing = pacing.pattern === 'trail' ? .68 : count >= 3 ? 1.18 : 1;
-  const floor = time < 60 ? 14 : time < 120 ? 11 : time < 300 ? 7 : 1.1;
-  return Math.max(floor, pace.interval * variation * room * spacing);
+  const floor = time < 60 ? 11 : time < 120 ? 8 : time < 300 ? 6 : 1.1;
+  // Fast clears shorten the next gap. A crowded room automatically
+  // removes that pressure, without changing a successful hit.
+  const space = run.roster.length <= count && time >= 42 ? .91 : 1;
+  return Math.max(floor, pace.interval * variation * room * spacing * space);
 }
 
 export function groupSize(run) {
@@ -136,7 +140,7 @@ export function drawAppearance(cast, kind, time, debut) {
 export function restDuration(run) {
   const { time, arenaShift, pacing } = run;
   const untilShift = arenaShift.nextAt - time;
-  if (time < pacing.nextQuiet || (untilShift > 7 && untilShift < 17)) return 7.5;
+  if (time < pacing.nextQuiet || (untilShift > 7 && untilShift < 17)) return 6;
   const prelude = untilShift <= 7 ? untilShift + 1.6 : arenaShift.moving ? 1.6 : 0;
   const duration = 12 + pacing.draw() * 5;
   const wait = prelude + (untilShift <= 7 ? duration : Math.min(duration, untilShift - prelude - 4));

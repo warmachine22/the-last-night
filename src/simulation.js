@@ -1,3 +1,4 @@
+import { HANDS, canLoad, handleSlot, inHand, isTool } from './body.js';
 import { newGroundWatch, placeSwitches, stepGround, stepCircuits } from './encounters.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 import { GAITS, SPRINTS, WALKS } from './gaits.js';
@@ -16,7 +17,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.8.1';
+export const BUILD = '4.0.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -257,8 +258,9 @@ export function traceAim(run, aim) {
   if (!aim?.origin || !aim?.ray) return null;
   const blocked = muzzleCover(run.world, aim);
   if (blocked) return blocked;
-  const range = GUNS[run.player.weapon].range ?? 44, ray = norm(aim.ray);
-  const { hits, cover } = traceRay(run.world, aim.origin, ray, range, run.player.weapon === 'flaregun' ? [] : prepareTargets(run, aim.origin, ray, range));
+  const item = aim.item ?? run.player.weapon;
+  const range = GUNS[item].range ?? 44, ray = norm(aim.ray);
+  const { hits, cover } = traceRay(run.world, aim.origin, ray, range, item === 'flaregun' ? [] : prepareTargets(run, aim.origin, ray, range));
   if (!hits.length) return cover;
   const first = hits[0];
   return { ...first, zone: first.head ? 'head' : 'armor' };
@@ -606,7 +608,7 @@ export function shoot(run, aim) {
   const flashOrigin = blocked ? rayPoint(blocked.point, blocked.ray, -0.045) : (aim.effectOrigin ?? o);
 
   if (!p.ammo) {
-    if (startReload(run)) return;
+    if (!p.body && startReload(run)) return;
     run.metrics.dryFire++;
     p.cooldown = 0.34;
     emit(run, 'dry', {
@@ -633,7 +635,7 @@ export function shoot(run, aim) {
       range: 12,
       duration: MUZZLE_LIGHT_DURATION,
     });
-    if (!p.ammo) startReload(run);
+    if (!p.body && !p.ammo) startReload(run);
     return;
   }
 
@@ -646,7 +648,7 @@ export function shoot(run, aim) {
     range: MUZZLE_LIGHT_RANGE,
     duration: MUZZLE_LIGHT_DURATION,
   });
-  if (!p.ammo) startReload(run);
+  if (!p.body && !p.ammo) startReload(run);
 
   if (!blocked) {
     const possible = prepareTargets(run, o, center, gun.range, gun.spread);
@@ -710,14 +712,14 @@ export function shoot(run, aim) {
 
 export function startReload(run) {
   const p = run.player, gun = GUNS[p.weapon];
-  if (p.reload || !p.equippedReserve || p.ammo >= magazineCapacity(p) || run.status !== 'playing') return false;
+  if (!canLoad(p) || p.reload || !p.equippedReserve || p.ammo >= magazineCapacity(p) || run.status !== 'playing') return false;
   const duration = gun.reload * 0.85 ** p.upgrades.reload;
   p.reload = { duration, left: duration, weapon: p.weapon };
   emit(run, 'reload', { weapon: p.weapon });
   return true;
 }
 
-function takeLoot(run, confirm) {
+function takeLoot(run, confirm, hand) {
   const p = run.player;
   const nearby = run.loot.filter(l => !l.lost && distance(l, p) < 1.32 + p.upgrades.magnet * .65)
     .sort((a, b) => distance(a, p) - distance(b, p));
@@ -761,14 +763,18 @@ function takeLoot(run, confirm) {
 
   const item = run.offer;
   if (!confirm || !item) return;
+  if (p.body && (!HANDS.includes(hand) || p.body[hand] || p.reload)) return;
   if (item.kind in GUNS) {
     const cap = GUNS[item.kind].capacities[p.upgrades.capacity];
     p.magazines[item.kind] = cap;
-    equipWeapon(p, item.kind);
+    if (p.body) {
+      handleSlot(p, hand, item.kind);
+      p.body.cooldowns[item.kind] = 0.25;
+    } else equipWeapon(p, item.kind);
   } else {
     p.armor = Number(item.kind.at(-1));
   }
-  take(run, item, LOOT[item.kind].name);
+  take(run, item, LOOT[item.kind].name, hand);
   run.offer = null;
 }
 
@@ -789,10 +795,10 @@ function selectSlot(run, slot, cycle) {
   emit(run, 'weaponSwitch', { weapon: next });
 }
 
-function take(run, loot, message) {
+function take(run, loot, message, hand) {
   loot.lost = true;
   run.metrics.pickups[loot.kind] = (run.metrics.pickups[loot.kind] || 0) + 1;
-  emit(run, 'pickup', { kind: loot.kind, message });
+  emit(run, 'pickup', { kind: loot.kind, message, hand });
 }
 
 function hurt(run, enemy) {
@@ -1155,9 +1161,8 @@ function openGates(run, count) {
   }
   if (wave.spawned === wave.total) wave.reinforceAt = time + reinforcementDelay(run);
   wave.burstTimer = nextGap(run, count);
-  // Even a quick first clear leaves the first wall shift and lens chime
-  // audible before the next gate.
-  if (wave.number === 1 && wave.spawned === 1) wave.burstTimer = Math.max(wave.burstTimer, FIRST_LENS + 3 - time);
+  // Preserve the first solo approach. Let a quick clear advance after the shift.
+  if (wave.number === 1 && wave.spawned === 1) wave.burstTimer = Math.max(wave.burstTimer, 32 - time);
   emit(run, 'doorBurst', { count, wave: wave.number, doors, opening: opening || pacing.quiet });
   if (pacing.quiet) {
     pacing.quiet = false;
@@ -1254,6 +1259,11 @@ export function stepRun(run, input = {}, dt = STEP) {
   if (input.eyeHeight !== undefined) p.eyeHeight = input.eyeHeight;
   p.protection = Math.max(0, p.protection - dt);
   p.cooldown = Math.max(0, p.cooldown - dt);
+  if (p.body) {
+    for (const key of Object.keys(p.body.cooldowns))
+      p.body.cooldowns[key] = Math.max(0, p.body.cooldowns[key] - dt);
+    if (p.reload && (!canLoad(p) || p.reload.weapon !== p.weapon)) p.reload = null;
+  }
 
   if (p.reload) {
     p.reload.left -= dt;
@@ -1267,8 +1277,8 @@ export function stepRun(run, input = {}, dt = STEP) {
     }
   }
 
-  if (input.reload) startReload(run);
-  if (input.slot != null || input.cycleWeapon) selectSlot(run, input.slot, input.cycleWeapon);
+  if (input.reload && (!p.body || (input.bothTracked && !input.braced))) startReload(run);
+  if (!p.body && (input.slot != null || input.cycleWeapon)) selectSlot(run, input.slot, input.cycleWeapon);
   inspectFlashlights(run, input);
 
   // Continuous infinite flashlight charge (never depletes; toggle on/off or wide/focus anytime)
@@ -1311,11 +1321,31 @@ export function stepRun(run, input = {}, dt = STEP) {
   const usingPanel = stepCircuits(run, input);
   if (!input.fireHeld) run.panelHeld = false;
   if (usingPanel && input.fire) run.panelHeld = !!input.fireHeld;
-  if (!usingPanel && !run.panelHeld && (input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
+  if (p.body) {
+    // Physical triggers have separate clocks. The active selection used by
+    // the HUD must not decide which controller generated a game action.
+    const selected = p.weapon;
+    for (const hand of HANDS) {
+      const action = input.actions?.[hand], kind = p.body[hand];
+      if (!isTool(kind) || !action?.aim || action.item !== kind || p.reload) continue;
+      if (!action.click && !(action.down && kind === 'smg')) continue;
+      p.weapon = kind;
+      p.cooldown = p.body.cooldowns[kind] || 0;
+      const start = run.events.length;
+      shoot(run, action.aim);
+      p.body.cooldowns[kind] = p.cooldown;
+      for (let i = start; i < run.events.length; i++) {
+        const e = run.events[i];
+        if (e.type === 'shot' || e.type === 'dry') e.hand = hand;
+      }
+    }
+    p.weapon = selected;
+    p.cooldown = p.body.cooldowns[selected] || 0;
+  } else if (!usingPanel && !run.panelHeld && (input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
     shoot(run, input.aim);
   }
 
-  takeLoot(run, input.interact && !usingPanel);
+  takeLoot(run, p.body ? !!input.pickupHand && !input.braced : input.interact && !usingPanel, input.pickupHand);
 
   const head = eye(world, p, p.eyeHeight);
   run.beam = activeLight ? resolvePlayerBeam(run, input.lamp, head) : null;
@@ -1333,7 +1363,7 @@ export function inventorySnapshot(run) {
     weapons: Object.entries(p.magazines).map(([k, mag]) => ({
       key: k,
       name: GUNS[k].name,
-      equipped: p.weapon === k,
+      equipped: p.body ? !!inHand(p.body, k) : p.weapon === k,
       ammo: mag,
       capacity: GUNS[k].capacities[p.upgrades.capacity],
     })),

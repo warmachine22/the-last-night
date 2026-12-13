@@ -1,3 +1,4 @@
+import { createTorso, gripTarget, HANDS, isTool } from './body.js';
 import * as THREE from 'three';
 import { MAX_LENS_UPGRADES } from './simulation.js';
 import { pointedSwitch } from './encounters.js';
@@ -70,6 +71,11 @@ export function createXR(renderer, scene, rig) {
   let turnHeld = false, recoveredAt = 0, angleHeld = false;
   let edges = {}, sources = {}, baseHeight = 1.63, current = null;
   let changeListener;
+  const torso = createTorso();
+  let lastPoseAt = 0;
+  function pulse(hand, strength = .23, ms = 34) {
+    sources[hand]?.gamepad?.hapticActuators?.[0]?.pulse?.(strength, ms)?.catch?.(() => {});
+  }
   const canvas = document.createElement('canvas'); canvas.width = WIDTH; canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d');
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
@@ -121,7 +127,9 @@ export function createXR(renderer, scene, rig) {
     const nextWave = !run.pacing.quiet && run.wave.intermission > 0;
     const wait = Math.ceil(nextWave ? run.wave.intermission : run.arenaShift.nextAt - run.time);
     const counter = (nextWave ? 'NEXT ' : 'SHIFT ') + wait + 's';
-    const rounds = p.reload ? 'RELOADING' : p.ammo + ' / ' + p.equippedReserve;
+    const dual = p.body && HANDS.every(h => isTool(p.body[h]));
+    const rounds = p.reload ? 'RELOADING' : dual ? 'L' + p.magazines[p.body.left] + ' R' + p.magazines[p.body.right]
+      : p.body && !HANDS.some(h => isTool(p.body[h])) ? 'FREE' : p.ammo + ' / ' + p.equippedReserve;
     const key = [time, run.wave.number, counter, rounds, p.armor, p.upgrades.light].join('|');
     if (lastReading === key) return;
     lastReading = key;
@@ -180,12 +188,16 @@ export function createXR(renderer, scene, rig) {
   }
 
   function reset(facing = null) {
+    torso.reset();
     entryYaw = facing;
     offsetYaw = 0;
     turnHeld = false;
     current = rawView = priorView = null;
     hidePanel();
-    for (const pointer of pointers) pointer.down = true;
+    for (const pointer of pointers) {
+      pointer.down = pointer.consumed = pointer.squeezing = true;
+      pointer.item = pointer.target = null;
+    }
     edges = {}; sources = {};
     angleHeld = false;
     panel.visible = prompt.visible = watch.visible = false;
@@ -201,7 +213,7 @@ export function createXR(renderer, scene, rig) {
   function controller(frame, reference, source) {
     if (!source) return null;
     const grip = source.gripSpace && frame.getPose(source.gripSpace, reference);
-    if (!grip) return null;
+    if (!grip || grip.emulatedPosition) return null;
     const aim = source.targetRaySpace && frame.getPose(source.targetRaySpace, reference);
     return { grip: poseOf(grip), aim: aim && poseOf(aim), gamepad: source.gamepad };
   }
@@ -213,11 +225,17 @@ export function createXR(renderer, scene, rig) {
     if (!view) {
       current = priorView = null;
       sources = {};
-      for (const pointer of pointers) pointer.down = true;
+      for (const pointer of pointers) {
+        pointer.down = pointer.consumed = pointer.squeezing = true;
+        pointer.item = pointer.target = null;
+      }
       hidePanel();
       return null;
     }
     rawView = poseOf(view);
+    const now = performance.now();
+    const sockets = torso.update(rawView, Math.min(.1, (now - lastPoseAt) / 1000));
+    lastPoseAt = now;
     // local-floor already measures eye height. Keep natural standing, leaning and ducking.
     baseHeight = rawView.position.y;
     if (entryYaw !== null) {
@@ -225,6 +243,7 @@ export function createXR(renderer, scene, rig) {
       offsetYaw = entryYaw - Math.atan2(facing.x, -facing.z);
       entryYaw = null;
     }
+    const previousSources = sources;
     sources = {};
     const supportHand = settings.leftHanded ? 'right' : 'left';
     let supportGrip = null;
@@ -240,7 +259,8 @@ export function createXR(renderer, scene, rig) {
       const down = button(source?.gamepad, 0);
       pointer.click = !!source && !pointer.down && down;
       pointer.down = !source || down;
-      if (!source || !down) pointer.consumed = false;
+      if (!source) pointer.consumed = true;
+      else if (!down) pointer.consumed = false;
       else if (phase !== 'playing') pointer.consumed = true;
     }
     const right = sources.right?.gamepad, left = sources.left?.gamepad;
@@ -276,8 +296,31 @@ export function createXR(renderer, scene, rig) {
       if (pointers[settings.leftHanded ? 1 : 0].consumed) gp.fire = false;
       if (pointers[settings.leftHanded ? 0 : 1].consumed) gp.toggleLight = false;
     }
+    // Press edges belong to a physical hand and its current item. A
+    // controller returning already squeezed must be released first.
+    const hands = {};
+    const poses = { left: toolPose(sources.left), right: toolPose(sources.right) };
+    for (const pointer of pointers) {
+      const h = pointer.hand, source = sources[h];
+      const squeezing = button(source?.gamepad, 1);
+      const enabled = !!source && phase === 'playing' && !!p.body;
+      const grip = enabled && squeezing && !pointer.squeezing;
+      pointer.squeezing = !source || squeezing;
+      const target = enabled ? gripTarget(p, h, poses, sockets, rawView.position, pointer.target) : null;
+      if (target && target !== pointer.target) pulse(h, .14, 20);
+      pointer.target = target;
+      if (pointer.click) pointer.item = p.body?.[h];
+      if (enabled && pointer.down && pointer.item !== p.body[h]) pointer.consumed = true;
+      hands[h] = { grip, target, squeezing: enabled && squeezing,
+        click: enabled && !pointer.consumed && pointer.click,
+        down: enabled && !pointer.consumed && pointer.down, item: pointer.item };
+    }
     const pressed = {};
     for (const key of Object.keys(gp)) pressed[key] = gp[key] && !edges[key];
+    // Returning with a face button held must not move the lamp, reload
+    // or resume a run. The first pose provides a new button baseline.
+    if (!previousSources.right) pressed.reload = pressed.cycleWeapon = pressed.toggleMap = false;
+    if (!previousSources.left) pressed.pause = pressed.toggleBeam = pressed.menuDifficulty = false;
     edges = gp;
     const rx = axis(right, 0);
     if ((phase === 'playing' || phase === 'inspect') && Math.abs(rx) > .68 && !turnHeld)
@@ -293,12 +336,12 @@ export function createXR(renderer, scene, rig) {
     const moveZ = validMovement ? Math.sin(yaw) * lx + Math.cos(yaw) * ly : 0;
     const walk = Math.hypot(lx, ly) < .55;
     const tracked = !!sources.left && !!sources.right;
-    const weaponTracked = Boolean(gunSource);
+    const weaponTracked = p.body ? HANDS.every(h => !isTool(p.body[h]) || !!sources[h]) && !!(right || left) : Boolean(gunSource);
     if (weaponTracked) recoveredAt = performance.now();
     const ax = axis(handed, 0), ay = axis(handed, 1);
     const angleReady = Math.max(Math.abs(ax), Math.abs(ay)) > .68 && !angleHeld;
     angleHeld = Math.max(Math.abs(ax), Math.abs(ay)) > .42;
-    current = { ...pressed, panelRays, panelClick, fireHeld: gp.fire, yaw, eyeHeight: baseHeight, roomX: delta.x, roomZ: delta.z,
+    current = { ...pressed, hands, sockets, poses, panelRays, panelClick, fireHeld: gp.fire, yaw, eyeHeight: baseHeight, roomX: delta.x, roomZ: delta.z,
       moveX, moveZ, walk, tracked, weaponTracked, supportGrip,
       origin: rawView.position, lx, ly, rx, ry: axis(right, 1),
       tools: { weapon: toolPose(gunSource), lamp: toolPose(sources[supportHand]) },
@@ -339,7 +382,10 @@ export function createXR(renderer, scene, rig) {
     };
     const weapon = worldTool(current?.tools.weapon);
     const lamp = worldTool(current?.tools.lamp);
-    return { tracking: { weapon, lamp }, view: asWorld(rawView) };
+    const hands = { left: worldTool(toolPose(sources.left)), right: worldTool(toolPose(sources.right)) };
+    const sockets = {};
+    if (current?.sockets) for (const [key, local] of Object.entries(current.sockets)) sockets[key] = asWorld(local);
+    return { tracking: { weapon, lamp, hands, sockets }, view: asWorld(rawView) };
   }
 
   function hidePanel() {
@@ -443,7 +489,7 @@ export function createXR(renderer, scene, rig) {
     if (braced) pulse(sources[leftHand ? 'right' : 'left'], strength * .43);
   }
 
-  return { supported, enter, reset, finish, sample, sync, orientation, drawWatch, menu, hidePanel, drawPrompt, drawAimPreview, haptic,
+  return { supported, enter, reset, finish, sample, sync, pulse, orientation, drawWatch, menu, hidePanel, drawPrompt, drawAimPreview, haptic,
     get active() { return active; },
   };
 }

@@ -12,7 +12,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'First contact',
-      '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. For the first few minutes, infected enter one at a time. Listen for the optics chime just after the walls shift.</p>',
+      '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. Infected enter one at a time for the first three minutes. If you clear them quickly, the gaps get shorter.</p>',
     ),
     section(
       'Emergency lights',
@@ -35,12 +35,12 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Salvage',
-      '<p>Walk over supplies and upgrades. Use grip or E to equip new gear. Listen for a supply chime during waves. Clear waves 1, 2 and 3 to find the shotgun, SMG and carbine respectively. You usually have 7.5 seconds to collect supplies. When the lights fade, listen for the next gate. All upgrades last for this run.</p>' +
+      '<p>Sweep the floor with your light. Walk over supplies and upgrades to collect them. Near equipment, tap grip with an empty hand on Quest or press E on PC. On Quest, tap grip at a body slot to stow an item. Press Y and choose Body slots to check your hands. Upgrades last for the current run.</p>' +
         list(Object.values(UPGRADES).map((u) => [u.name, u.description + ' · ' + u.cap + ' levels'])),
     ),
     section(
       'Stay oriented',
-      '<p>Choose your starting flashlight in Settings. Level 1 gives you only a few feet of light. Listen for footsteps and the supply chime. Better lenses appear as you survive longer. Walk over blue flashlight icons to extend your beam up to level 4. Test levels 5 and 6 give longer reach, disable optics drops and keep test runs out of Records. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>Choose your starting flashlight in Settings. Level 1 gives you only a few feet of light. Listen for footsteps. Collect lenses from the floor to extend your beam up to level 4. Test levels 5 and 6 give longer reach, disable optics drops and keep test runs out of Records. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
     ),
   ].join('');
 }

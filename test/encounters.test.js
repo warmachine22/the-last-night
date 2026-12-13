@@ -34,7 +34,7 @@ test('digging gives 25 full seconds of warning, survives a shift and ends the ru
   const dig = run.ground.dig;
   assert.ok(start.some((e) => e.type === 'dig' && e.beat === 0));
   assert.ok(distance(dig, run.player) <= 0.9);
-  assert.match(groundWarning(run), /Digging/);
+  assert.equal(groundWarning(run), '');
   const events = advance(run, DIG_TIME - STEP);
   assert.ok(events.some((e) => e.type === 'earthShift'));
   assert.ok(events.filter((e) => e.type === 'dig').length > 12);

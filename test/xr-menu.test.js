@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Group, Quaternion, Scene, Vector3 } from 'three';
+import { enterBody } from '../src/body.js';
 import { createRun } from '../src/simulation.js';
 import { loadSettings } from '../src/records.js';
 import { createXR, projectMenuRay } from '../src/xr.js';
@@ -12,8 +13,10 @@ const state = {
 };
 
 test('Quest buttons have separate, reachable hit areas and ignore misses and disabled actions', () => {
-  for (const page of ['menu', 'settings', 'paused', 'map', 'angle', 'end', 'results']) {
-    const layout = menuLayout(page, state);
+  const run = createRun('panels');
+  enterBody(run.player);
+  for (const page of ['menu', 'gear', 'controls', 'settings', 'paused', 'map', 'angle', 'end', 'results']) {
+    const layout = menuLayout(page, { ...state, run });
     assert.equal(menuHit(layout, 0, 0), undefined);
     assert.ok(layout.buttons.length > 0);
     for (const b of layout.buttons) {
@@ -23,7 +26,7 @@ test('Quest buttons have separate, reachable hit areas and ignore misses and dis
         if (b !== other) assert.ok(b.x + b.w < other.x || other.x + other.w < b.x ||
           b.y + b.h < other.y || other.y + other.h < b.y, b.id + ' overlaps ' + other.id);
       }
-      assert.equal(menuHit(layout, b.x + b.w / 2, b.y + b.h / 2), b.style === 'slider' ? 'volumeAt:10' : b.id);
+      assert.equal(menuHit(layout, b.x + b.w / 2, b.y + b.h / 2), b.style === 'disabled' ? undefined : b.style === 'slider' ? 'volumeAt:10' : b.id);
     }
   }
   const disconnected = menuLayout('menu', { ...state, tracked: false });
@@ -130,4 +133,45 @@ test('the Quest watch continues updating during a test run', t => {
     xr.drawWatch(run, hand, view);
     assert.ok(dial.version > first);
   }
+});
+
+test('returning controller poses require release before a new grip, trigger or lamp action', async t => {
+  const transform = { position: new Vector3(0, 1.65, 0), orientation: new Quaternion() };
+  const controller = handedness => ({
+    handedness, gripSpace: { position: new Vector3(.23, 1, -.15), orientation: new Quaternion() },
+    gamepad: { buttons: [], axes: [] },
+  });
+  const right = controller('right'), left = controller('left');
+  const session = Object.assign(new EventTarget(), { inputSources: [right, left] });
+  const xr = mockXR(t, new Scene(), new Group(), session);
+  const run = createRun('restore');
+  enterBody(run.player);
+  await xr.enter(() => {});
+  xr.reset();
+  let lost = false;
+  const frame = {
+    getViewerPose: () => ({ transform }),
+    getPose: pose => ({ transform: pose, emulatedPosition: lost && pose === right.gripSpace }),
+  };
+  const sample = () => xr.sample(frame, run.player, state.settings, 'playing', run);
+  assert.equal(sample().hands.right.target, 'pistol');
+  lost = true;
+  assert.equal(sample().weaponTracked, false);
+  const buttons = right.gamepad.buttons;
+  for (const i of [0, 1, 4, 5]) buttons[i] = { pressed: true };
+  lost = false;
+  const check = (input, expected) => {
+    assert.equal(input.hands.right.grip, expected);
+    assert.equal(input.hands.right.down, expected);
+    assert.equal(input.hands.right.click, expected);
+    assert.equal(input.reload, expected);
+    assert.equal(input.cycleWeapon, expected);
+  };
+  check(sample(), false);
+  check(sample(), false);
+  buttons.forEach(b => b.pressed = false);
+  check(sample(), false);
+  buttons.forEach(b => b.pressed = true);
+  check(sample(), true);
+  xr.finish();
 });
