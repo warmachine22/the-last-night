@@ -14,6 +14,8 @@ import { drawFieldMapAndInventory } from './map-ui.js';
 import { renderHelpGuide } from './help-guide.js';
 
 const $ = id => document.getElementById(id);
+const versionLabel = 'v' + BUILD;
+$('build').textContent = versionLabel;
 const qs = new URLSearchParams(location.search);
 const showPerformance = qs.has('perf');
 const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -50,7 +52,6 @@ const handling = createGunHandling();
 try { renderer.compile(scene, camera); } catch {}
 $('start').disabled = false;
 $('start').textContent = touch ? 'Play on screen' : 'Play on PC';
-$('build').textContent = 'BUILD ' + BUILD;
 $('status').textContent = '';
 let switchingXR = false;
 void xr.supported().then(ok => {
@@ -825,6 +826,7 @@ function xrUI(sample, trackedView) {
       },
       menu: {
         title: 'Survive the night',
+        versionLabel,
         lines: [
           'Standing VR    /    ' + sizeLabel,
           'Six gates. Every 30 seconds the walls shift.',

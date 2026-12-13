@@ -250,7 +250,7 @@ export function createXR(renderer, scene, rig) {
     return { tracking: { weapon, lamp }, view: asWorld(rawView) };
   }
 
-  function drawPanel(page, view, { title, lines = [], hint, second }) {
+  function drawPanel(page, view, { title, lines = [], hint, second, versionLabel }) {
     if (!view) return;
     if (!panel.visible || page !== domMode) {
       const facing = heading(); facing.y = 0; facing.normalize();
@@ -274,6 +274,20 @@ export function createXR(renderer, scene, rig) {
     }
     ctx.strokeStyle = '#cc3f32'; ctx.lineWidth = 4; ctx.strokeRect(22, 22, 980, 553);
     ctx.fillStyle = '#ff6653'; ctx.font = '27px monospace'; ctx.fillText(home ? 'BLACKWATER    /    ENDLESS SURVIVAL' : 'THE LAST NIGHT', 70, 89);
+    if (versionLabel) {
+      ctx.save();
+      ctx.font = 'bold 30px monospace';
+      const width = ctx.measureText(versionLabel).width + 30;
+      ctx.fillStyle = '#101113eb';
+      ctx.fillRect(954 - width, 54, width, 48);
+      ctx.strokeStyle = '#ffffff63';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(954 - width, 54, width, 48);
+      ctx.fillStyle = '#f8ede3';
+      ctx.textAlign = 'right';
+      ctx.fillText(versionLabel, 939, 89);
+      ctx.restore();
+    }
     ctx.fillStyle = '#ede8d6'; ctx.font = '86px Anton, sans-serif';
     ctx.fillText(home ? 'THE LAST NIGHT' : title.toUpperCase(), 66, 205, home ? 570 : 880);
     ctx.font = home ? '30px sans-serif' : '34px sans-serif';
