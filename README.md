@@ -25,6 +25,13 @@ Walk over supplies and upgrades. Equipment needs confirmation. Upgrades stack du
 
 The top ten times per size are saved in that browser, with kills breaking ties. Clearing site data clears the records. There is no account, online leaderboard, subscription service or server-side storage.
 
+## Zombie viewer
+
+Select **Zombie viewer** beside Settings to inspect all eight infected without starting a run. The viewer uses the in-game models, clothing palettes and pose system. It loops each action in place under steady light. Stats show base values. Actual movement and attack timing vary with the wave, room and individual zombie.
+
+- **On screen** use left and right to change zombies, up and down to cycle animations, or pick a move from the list. Drag to turn the model. Use Close-up, Pause and the playback speeds to study a motion. Esc returns to the menu.
+- **In standing VR** press B on the title screen to enter or leave. X changes zombies, A changes animations and Y changes outfits. Move the left stick horizontally for zombies or vertically for animations. The right stick rotates the model. The primary trigger pauses playback and the primary grip changes speed.
+
 ## Standing Quest VR
 
 Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.

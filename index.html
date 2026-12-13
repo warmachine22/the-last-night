@@ -35,7 +35,8 @@
         <button data-panel="controls">Controls</button>
         <button id="help-tab" data-panel="help">Field guide</button>
         <button data-panel="scores">Records</button>
-        <button data-panel="settings">Settings</button>
+        <span class="menu-pair"><button data-panel="settings">Settings</button>
+          <button id="open-viewer" disabled>Zombie viewer</button></span>
       </nav>
     </section>
     <section class="sheet help-sheet" id="help" hidden aria-labelledby="help-title">
@@ -54,6 +55,7 @@
       <h2 id="controls-title">Controls</h2>
       <div class="controls-grid">
         <div><h3>Quest VR · Standing</h3><dl>
+          <dt>Zombie viewer</dt><dd>At the title, B opens the viewer and B returns.</dd>
           <dt>Starting flashlight</dt><dd>At the title, Y opens Settings. A cycles levels and Y returns.</dd>
           <dt>Move / Snap turn</dt><dd>Left stick / right stick</dd>
           <dt>Creep quietly</dt><dd>Light thumbstick tilt</dd>
@@ -139,6 +141,63 @@
     </section>
     <footer class="menu-footer"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V12a9 9 0 0 1 18 0V17M3 14H7V21H5Q3 21 3 19ZM21 14H17V21H19Q21 21 21 19Z"/></svg>Headphones recommended</span></footer>
   </main>
+
+  <section id="viewer" hidden aria-labelledby="viewer-title">
+    <div id="viewer-stage">
+      <header>
+        <button id="viewer-exit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg>Main menu</button>
+        <h2 id="viewer-title">Zombie viewer</h2>
+      </header>
+      <div id="viewer-drag" aria-label="Drag to rotate the zombie"></div>
+      <div class="viewer-tools">
+        <button id="viewer-rotate" aria-label="Rotate zombie" title="Rotate zombie">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 17c4-.5 7-2.5 7-5S18 7 12 7 2 9.5 2 12s3 4.5 8 5m-4-4 4 4-4 4"/></svg>Drag to rotate
+        </button>
+        <button id="viewer-zoom" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg><span>Close-up</span></button>
+      </div>
+    </div>
+    <div id="viewer-details">
+      <div class="viewer-file">
+        <div aria-live="polite" aria-atomic="true">
+          <div class="viewer-line">
+            <p class="eyebrow" id="viewer-kind"></p>
+            <span id="viewer-number"></span>
+          </div>
+          <div class="viewer-line">
+            <h3 id="viewer-name"></h3>
+            <div class="viewer-arrows">
+              <button id="viewer-prev" aria-label="Previous zombie" title="Previous zombie (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4-8 8 8 8"/></svg></button>
+              <button id="viewer-next" aria-label="Next zombie" title="Next zombie (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+            </div>
+          </div>
+          <p id="viewer-notes"></p>
+          <dl id="viewer-stats" aria-label="Base attributes"></dl>
+        </div>
+        <div class="viewer-line">
+          <label for="viewer-clip">Animation</label>
+          <span id="clip-number"></span>
+        </div>
+        <div class="viewer-playlist">
+          <button id="clip-prev" aria-label="Previous animation" title="Previous animation (↑)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4-8 8 8 8"/></svg></button>
+          <select id="viewer-clip"></select>
+          <button id="clip-next" aria-label="Next animation" title="Next animation (↓)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+        </div>
+        <div class="viewer-playback">
+          <button id="viewer-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16m12-16v16" stroke-width="5"/></svg><span>Pause</span></button>
+          <div role="group" aria-label="Playback speed">
+            <button data-speed="0.25">0.25×</button>
+            <button data-speed="0.5">0.5×</button>
+            <button data-speed="1">1×</button>
+          </div>
+        </div>
+        <div class="viewer-line">
+          <span>Outfit</span>
+          <span id="outfit-name"></span>
+        </div>
+        <div id="viewer-outfits" role="group" aria-label="Outfit color"></div>
+      </div>
+    </div>
+  </section>
 
   <aside id="hud" hidden aria-label="Run status">
     <div class="hud-top">

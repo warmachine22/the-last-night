@@ -6,6 +6,7 @@ import { createPresentation, loadArt } from './presentation.js';
 import { clamp } from './world.js';
 import { createAudio } from './audio.js';
 import { drawSlots, mouseLook, screenAim, slotForKey, SCREEN_HEIGHT } from './desktop.js';
+import { createViewer } from './viewer.js';
 import { createXR } from './xr.js';
 import { formatTime, initials, listScores, loadSettings, rapidSeed, recordRun, saveSettings, SCORE_BUCKETS } from './records.js';
 import { createGunHandling, gunAngle, heldPose, mountedAim, shotgunPumpTravel, toolLayouts } from './held-tools.js';
@@ -108,6 +109,8 @@ function setPhase(next) {
   handling.reset(run.player.weapon, !!xr.active);
   panelKey = '';
   const running = phase === 'playing', inspecting = phase === 'inspect', isXR = !!xr.active;
+  document.body.classList.toggle('viewing', phase === 'viewer');
+  $('viewer').hidden = phase !== 'viewer' || isXR;
   document.body.classList.toggle('running', running);
   document.body.classList.toggle('inspecting', inspecting);
   $('shell').hidden = phase !== 'menu';
@@ -432,6 +435,16 @@ $('result-initials').addEventListener('change', event => {
   resultScore();
 });
 
+const viewer = createViewer(art, () => {
+  setPhase('menu');
+  if (!xr.active) $('open-viewer').focus();
+});
+function openViewer(sample) {
+  setPhase('viewer');
+  viewer.open(sample);
+}
+$('open-viewer').disabled = false;
+$('open-viewer').addEventListener('click', () => openViewer());
 $('start').addEventListener('click', () => start());
 $('resume').addEventListener('click', resume);
 $('open-map').addEventListener('click', openMapView);
@@ -513,6 +526,7 @@ renderer.xr.addEventListener('sessionend', () => {
 const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'toggleBeam', KeyE: 'interact', Space: 'fire' };
 document.addEventListener('keydown', event => {
   if (xr.active || switchingXR || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (phase === 'viewer') return viewer.keydown(event);
   if (phase==='menu' && event.code==='Escape') showPanel('home');
   if (event.code !== 'Escape' && event.target.matches?.('input, textarea')) return;
   if (phase === 'playing') {
@@ -834,7 +848,7 @@ function xrUI(sample, trackedView) {
           'Y opens your kit. B cycles equipment.',
         ],
         hint: sample.tracked ? 'WEAPON TRIGGER  ·  START' : 'CONNECT BOTH CONTROLLERS',
-        second: 'A  ·  ANGLE     Y  ·  SETTINGS     X  ·  SIZE',
+        second: 'A · ANGLE    X · SIZE    Y · SETTINGS    B · ZOMBIE VIEWER',
       },
       paused: {
         title: 'Paused',
@@ -949,6 +963,7 @@ function frame(now, xrFrame) {
             updateGunSettings(settings.gunPitch + sample.anglePitch, settings.gunYaw + sample.angleYaw);
           }
         } else if (phase === 'menu' && sample.pause) { preferences=true; prefIndex=0; }
+        else if (phase === 'menu' && sample.cycleWeapon) openViewer(sample);
         else if (phase === 'menu' && sample.menuDifficulty) cycleDifficulty();
         else if (phase === 'paused' && !mapMode && sample.interact) void leaveVR();
         else if (phase === 'paused' && !mapMode && sample.menuDifficulty) showHome();
@@ -957,6 +972,8 @@ function frame(now, xrFrame) {
         else if (!mapMode && sample.reload) { calibrating = true; panelKey = ''; }
         else if (phase === 'menu' && sample.fire && sample.tracked) start();
         else if (phase === 'paused' && sample.fire && sample.weaponTracked) resume();
+      } else if (phase === 'viewer') {
+        viewer.update(sample, elapsed);
       } else if (phase === 'inspect') {
         if (sample.reload) openResults();
         else inspectFlashlights(run, sample);
@@ -981,6 +998,7 @@ function frame(now, xrFrame) {
     } else if (performance.now() - headTrackedAt > 450) pause('Headset tracking was lost.');
   }
 
+  if (phase === 'viewer') return viewer.draw(renderer, elapsed);
   const dt = Math.min(0.09, elapsed);
   measure(elapsed, stereo);
   if (!stereo) screenProjection(dt);

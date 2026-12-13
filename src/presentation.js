@@ -32,7 +32,7 @@ function finish(name,repeat=1) {
 }
 const finishes = Object.fromEntries(['tile','cement','iron'].map(n => [n,finish(n)]));
 const skin = finish('skin');
-const surfaces = {
+export const surfaces = {
   floor: new THREE.MeshStandardMaterial({ ...finish('deck',.24), color: 0x909aa0, roughness:.39, metalness:.23 }),
   wall: new THREE.MeshStandardMaterial({ ...finishes.cement, color: 0xc2c6cb, roughness:.76 }),
   ceiling: new THREE.MeshStandardMaterial({ ...finish('iron',.18), color: 0x646a70, roughness:.88 }),

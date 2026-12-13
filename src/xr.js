@@ -209,6 +209,7 @@ export function createXR(renderer, scene, rig) {
     angleHeld = Math.max(Math.abs(ax), Math.abs(ay)) > .42;
     current = { ...pressed, fireHeld: gp.fire, yaw, eyeHeight: baseHeight, roomX: delta.x, roomZ: delta.z,
       moveX, moveZ, walk, tracked, weaponTracked, supportGrip,
+      origin: rawView.position, lx, ly, rx,
       tools: { weapon: toolPose(gunSource), lamp: toolPose(sources[supportHand]) },
       angleYaw: angleReady && Math.abs(ax) >= Math.abs(ay) ? -Math.sign(ax) : 0,
       anglePitch: angleReady && Math.abs(ay) > Math.abs(ax) ? -Math.sign(ay) : 0,
