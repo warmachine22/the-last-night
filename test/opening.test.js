@@ -42,15 +42,15 @@ test('a lone shambler has an audible approach before the first shift, in every s
   }
 });
 
-test('a missed first lens grants a little more time, without stalling the gates', () => {
-  function timings(takeLens) {
+test('a missed first cell grants a little more time, without stalling the gates', () => {
+  function timings(takeCell) {
     const run = createRun('salvage');
     run.ground.next = Infinity; // Isolate the gate schedule with a stationary observer.
     run.player.protection = 100;
     const gates = [];
     for (let i = 0; i < 75 / STEP; i++) {
       for (const event of stepRun(run)) {
-        if (event.kind === 'light' && event.type === 'supply' && takeLens) {
+        if (event.kind === 'battery' && event.type === 'supply' && takeCell) {
           run.player.x = event.x;
           run.player.z = event.z;
         }
@@ -61,7 +61,7 @@ test('a missed first lens grants a little more time, without stalling the gates'
       }
       if (run.time < 60) assert.ok(run.enemies.length <= 2);
     }
-    assert.equal(run.player.upgrades.light > 0, takeLens);
+    assert.equal(run.player.upgrades.battery > 0, takeCell);
     assert.equal(gates.length, 3);
     return gates;
   }
@@ -99,16 +99,16 @@ test('fast clears still get two waves of single shamblers with time to listen', 
   assert.deepEqual([1, 2, 3, 4, 5].map(n => waveProfile(n).total), [3, 4, 5, 6, 7]);
 });
 
-test('first optics remain accessible from tight positions near the perimeter', () => {
+test('first cells remain accessible from tight positions near the perimeter', () => {
   for (const [arenaSize, seed] of [['compact', 25], ['compact', 40], ['compact', 61], ['spacious', 128], ['spacious', 139]]) {
-    const run = createRun('lenstest:' + seed, { arenaSize });
+    const run = createRun('celltest:' + seed, { arenaSize });
     const [spot] = run.world.arena.openFloorPoints(20);
     Object.assign(run.player, { x: spot.x, z: spot.z, yaw: seed * Math.PI / 6 });
     run.nextRelief = 0;
-    const lens = stepRun(run).find(e => e.type === 'supply');
-    assert.equal(lens.kind, 'light');
-    assert.ok(distance(lens, run.player) > 1.5 && distance(lens, run.player) < 5);
-    assert.ok(!run.world.blocks(lens.x, lens.z, .28));
-    assert.ok(run.world.clearWalk(run.player, lens, .28));
+    const cell = stepRun(run).find(e => e.type === 'supply');
+    assert.equal(cell.kind, 'battery');
+    assert.ok(distance(cell, run.player) > 1.5 && distance(cell, run.player) < 5);
+    assert.ok(!run.world.blocks(cell.x, cell.z, .28));
+    assert.ok(run.world.clearWalk(run.player, cell, .28));
   }
 });

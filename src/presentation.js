@@ -11,6 +11,7 @@ import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-
 import { DIG_TIME } from './encounters.js';
 import { encounterArt } from './encounter-art.js';
 import { CAST, ceilingPower, nightTime, OUTFITS } from './night.js';
+import { BEAM } from './flashlight.js';
 import { beamAir, beamTexture } from './night-lighting.js';
 
 const textures = new THREE.TextureLoader();
@@ -53,13 +54,13 @@ const enemyModels = Object.keys(CAST);
 const modelNames = [...Object.keys(GUNS), 'flashlight', 'glove', ...enemyModels];
 
 function makeLamp(map = beamTexture()) {
-  const lamp = new THREE.SpotLight(0xffedd2, 0, 18, 0.49, 0.64, 1.36);
+  const lamp = new THREE.SpotLight(0xfff8eb, 0, BEAM.range, BEAM.angle, .36, 1.74);
   lamp.map = map;
   lamp.castShadow = true;
   lamp.shadow.autoUpdate = false;
   lamp.shadow.mapSize.set(512, 512);
   lamp.shadow.camera.near = 0.06;
-  lamp.shadow.camera.far = 30;
+  lamp.shadow.camera.far = BEAM.range;
   lamp.shadow.bias = -0.00019;
   lamp.shadow.normalBias = 0.028;
   return lamp;
@@ -234,8 +235,8 @@ export function createPresentation(scene, art, layouts) {
   });
   const flashPattern = beamTexture(true);
   const lamp = makeLamp();
-  const air = beamAir(radialTexture());
-  scene.add(air.slices,air.dust);
+  const air = beamAir();
+  scene.add(air.dust);
 
   // Single unshadowed muzzle flash SpotLight + bounce PointLight, service lighting & 3 persistent flare PointLights
   // Keeping light count constant avoids shader recompiles when firing guns or flares.
@@ -272,10 +273,7 @@ export function createPresentation(scene, art, layouts) {
     scene.background.copy(scene.fog.color);
     // Keep the first few metres crisp. Let distant shapes disappear into
     // the dark between lamps without washing the room in a bright haze.
-    // Test beams need their own sight distance so normal room fog
-    // doesn't hide the extra reach. Return to room fog when switched off.
-    const sight = room.sight * (settings.visibility ? 1.65 : 1);
-    const far = beam?.testDecay ? Math.max(sight, beam.range * 1.45) : sight;
+    const far = room.sight * (settings.visibility ? 1.65 : 1);
     scene.fog.far += (far - scene.fog.far) * mix;
     // The room loses power after some clears. Leave the player's light,
     // flares and shift warnings alone.
@@ -308,11 +306,14 @@ export function createPresentation(scene, art, layouts) {
       }
     }
     // Tight pool on the floor for orientation. Never let the bounce reveal
-    // a figure beyond the lens cutoff, including in standing VR.
-    fill.distance = beam ? Math.min(beam.range, 2.15) : 0;
-    fill.intensity=beam ? (settings.visibility ? 1.3 : .98) : 0;
-    if(beam) fill.position.copy(beam.origin);
+    // a figure beyond the beam cutoff, including in standing VR.
+    fill.distance = 1.45;
+    fill.intensity = beam ? beam.power * (settings.visibility ? .36 : .21) : 0;
+    if (beam) fill.position.copy(beam.origin);
   }
+  const verticalFlare = new THREE.Vector3(0, 1, 0);
+  const casing = new THREE.CylinderGeometry(.018, .022, .112, 10);
+  const enamel = new THREE.MeshStandardMaterial({ color: 0xb52e17, roughness: .54 });
   const flareLights = Array.from({ length: FLARE_MAX_ACTIVE }, () => new THREE.PointLight(0xff5a22, 0, 14, 1.35));
   scene.add(lamp, lamp.target, muzzle, muzzle.target, muzzleBounce, fill, ...pools, ...flareLights);
 
@@ -447,7 +448,7 @@ export function createPresentation(scene, art, layouts) {
   let arenaGroup = null;
   let pillarMesh = null;
   let lastArenaShiftVersion = -1;
-  const lastLamp = { ox: 0, oy: 0, oz: 0, rx: 0, ry: 0, rz: 0, active: false, mode: '' };
+  const lastLamp = { ox: 0, oy: 0, oz: 0, rx: 0, ry: 0, rz: 0, active: false };
 
   function makeArenaView(arena) {
     const group = new THREE.Group();
@@ -892,8 +893,7 @@ export function createPresentation(scene, art, layouts) {
     if (breech) breech.rotation.x = -1.03 * dip;
     muzzle.intensity = muzzleBounce.intensity = 0;
     for (const flash of flashes) updateFlash(flash, currentRun.world, dt, settings, active);
-    const power = 0.72 + 0.28 * clamp(p.battery / 0.16, 0, 1);
-    updateLamp(lamp, beam, power);
+    updateLamp(lamp, beam);
     const litByLamp = lamp.intensity > 0 || calibration;
     if (artworkLit !== litByLamp) {
       artworkLit = litByLamp;
@@ -901,7 +901,7 @@ export function createPresentation(scene, art, layouts) {
     }
   }
 
-  function updateLamp(light, beam, power) {
+  function updateLamp(light, beam) {
     if (!beam) {
       light.intensity = 0;
       lastLamp.active = false;
@@ -909,15 +909,10 @@ export function createPresentation(scene, art, layouts) {
     }
     const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
     const rx = beam.ray.x, ry = beam.ray.y, rz = beam.ray.z;
-    const focus = beam.mode === 'focus';
-    const scale = beam.powerScale ?? 1;
     light.position.set(ox, oy, oz);
     light.target.position.set(ox + rx, oy + ry, oz + rz);
-    light.angle = beam.angle;
-    light.distance = beam.range;
-    light.decay = beam.testDecay ?? 1.36;
-    light.intensity = (focus ? 73 : 40) * power * scale;
-    const moved = !lastLamp.active || lastLamp.mode !== beam.mode || shadowDirty
+    light.intensity = 39 * beam.power;
+    const moved = !lastLamp.active || shadowDirty
       || Math.abs(ox - lastLamp.ox) + Math.abs(oy - lastLamp.oy) + Math.abs(oz - lastLamp.oz) > 0.015
       || Math.abs(rx - lastLamp.rx) + Math.abs(ry - lastLamp.ry) + Math.abs(rz - lastLamp.rz) > 0.008;
     if (moved && (quality > 1 || tick % 2 === 0)) {
@@ -926,11 +921,10 @@ export function createPresentation(scene, art, layouts) {
       lastLamp.ox = ox; lastLamp.oy = oy; lastLamp.oz = oz;
       lastLamp.rx = rx; lastLamp.ry = ry; lastLamp.rz = rz;
       lastLamp.active = true;
-      lastLamp.mode = beam.mode;
     }
   }
 
-  function updateSignals(run) {
+  function updateSignals(run, reduced) {
     for (const light of flareLights) light.intensity = 0;
     const desired = new Set(run.signalFlares.map(f => f.id));
     for (const [id, s] of flareSprites) {
@@ -951,21 +945,32 @@ export function createPresentation(scene, art, layouts) {
         const ember = new THREE.Sprite(new THREE.SpriteMaterial({
           map: burst, color: 0xffd29a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false,
         }));
-        group.add(halo, ember);
+        const body = new THREE.Mesh(casing, enamel);
+        group.add(body, halo, ember);
         scene.add(group);
-        s = { group, halo, ember };
+        s = { group, body, halo, ember };
         flareSprites.set(flare.id, s);
       }
       const age = Math.max(0, run.time - flare.born);
-      const pulse = 0.88 + 0.12 * Math.sin(run.time * 21 + idx * 1.9);
+      const pulse = reduced ? .9 : 0.88 + 0.12 * Math.sin(run.time * 21 + idx * 1.9);
       const power = signalFlarePower(age) * pulse;
-      s.group.position.set(flare.x, flare.y + 0.05, flare.z);
+      const normal = flare.normal ?? verticalFlare;
+      // The simulation leaves the anchor 45 mm inside the room.
+      // Seat the casing flush and put the burning tip at its outer end.
+      s.group.position.set(flare.x, flare.y, flare.z);
+      s.body.visible = flare.settled;
+      if (flare.settled) {
+        s.body.quaternion.setFromUnitVectors(verticalFlare, normal);
+        s.body.position.copy(normal).multiplyScalar(.011);
+      }
+      s.ember.position.copy(normal).multiplyScalar(flare.settled ? .072 : 0);
+      s.halo.position.copy(s.ember.position);
       s.halo.scale.setScalar(0.85 + power * 0.75);
       s.halo.material.opacity = clamp(0.18 + power * 0.45, 0, 0.75);
       s.ember.scale.setScalar(0.24 + power * 0.16);
       s.ember.material.opacity = clamp(0.45 + power * 0.55, 0, 1);
       if (idx < flareLights.length) {
-        flareLights[idx].position.set(flare.x, flare.y + 0.16, flare.z);
+        flareLights[idx].position.copy(s.group.position).addScaledVector(normal, .17);
         flareLights[idx].intensity = 15 * power;
       }
     }
@@ -1028,7 +1033,7 @@ export function createPresentation(scene, art, layouts) {
     mood(run, settings, dt, beam);
     updateEnemies(run, dt, aimHits.map(hit => hit?.e?.id), aims, enemyAlpha, frozen);
     updateTools(run, dt, settings, tracking, active, inspecting, stereo, calibration, beam);
-    updateSignals(run);
+    updateSignals(run, settings.reducedFlashes);
     props.update(run, beam);
     updateAimDot(dot, aimHits[0], viewpoint);
     updateAimDot(secondDot, aimHits[1], viewpoint);

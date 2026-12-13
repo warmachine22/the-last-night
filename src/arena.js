@@ -386,7 +386,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2, initialDensit
   }
 
   function raycast(origin, ray, range, ground = true) {
-    let bestT = range, bestKind = null, bestNormal = null;
+    let bestT = range, bestKind = null, bestNormal = null, pillar = null;
     if (ground) {
       if (ray.y < -1e-4 && origin.y > 0) {
         const floorT = -origin.y / ray.y;
@@ -441,6 +441,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2, initialDensit
           bestT = hit.t;
           bestKind = 'wall';
           bestNormal = hit.normal;
+          pillar = tile;
           break;
         }
       }
@@ -451,7 +452,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2, initialDensit
       if (c < 0 || c >= cols || r < 0 || r >= rows) break;
     }
 
-    return bestKind ? { t: bestT, kind: bestKind, normal: bestNormal, object: null } : null;
+    return bestKind ? { t: bestT, kind: bestKind, normal: bestNormal, object: pillar } : null;
   }
 
   function findStep(fromPos, toPos, radius = 0.25) {

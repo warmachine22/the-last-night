@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { addEnemy, beamSettings, createRun, inBeam, setLoot, STEP, stepRun, UPGRADES } from '../src/simulation.js';
+import { addEnemy, createRun, inBeam, setLoot, STEP, stepRun, UPGRADES } from '../src/simulation.js';
 import { enemyMotion, solvedEnemyPose } from '../src/enemy-motion.js';
 import { GAITS, WALKS, SPRINTS } from '../src/gaits.js';
 import { CAST, ceilingPower, OUTFITS, ROOMS } from '../src/night.js';
@@ -27,62 +27,24 @@ test('the opening stays dark, ceiling circuits are mostly off and Reduced flashe
   }
 });
 
-test('the beam cannot find a target three metres away until the first optics pickup', () => {
-  const run = createRun('night', { populate: false });
-  const target = { x: 0, y: 1.4, z: -3 };
-  const ranges = [
-    [1.65, 2],
-    [3.4, 4.5],
-    [5.8, 7.5],
-    [9, 12],
-  ];
-  let intensity = 0;
-  for (const [level, [wide, focus]] of ranges.entries()) {
-    if (level) setLoot(run, 'light', 0, 0);
+test('all cell capacities share the same close beam, even with legacy settings', () => {
+  const run = createRun('night', { populate: false, startingLight: 5 });
+  assert.equal(UPGRADES.battery.cap, 2);
+  for (let i = 0; i <= 3; i++) {
+    if (i) setLoot(run, 'battery', 0, 0);
     stepRun(run, { lamp });
-    assert.equal(run.beam.range, wide);
-    assert.ok(run.beam.powerScale > intensity);
-    intensity = run.beam.powerScale;
-    assert.equal(inBeam(run.world, run.beam, target), level > 0);
-    stepRun(run, { lamp, toggleBeam: true });
-    assert.equal(run.beam.range, focus);
-    assert.equal(inBeam(run.world, run.beam, target), level > 0);
-    stepRun(run, { lamp, toggleBeam: true });
-    assert.equal(run.beam, null);
-    stepRun(run, { lamp, toggleBeam: true });
+    assert.equal(run.player.upgrades.battery, Math.min(2, i));
+    assert.equal(run.beam.range, 5.8);
+    assert.equal(run.beam.power, 1);
+    assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -3 }), true);
+    assert.equal(inBeam(run.world, run.beam, { x: 0, y: 1.4, z: -6 }), false);
+    assert.equal(inBeam(run.world, run.beam, { x: 3, y: 1.4, z: -1 }), false);
   }
-  setLoot(run, 'light', 0, 0);
-  stepRun(run, { lamp });
-  assert.equal(run.player.upgrades.light, UPGRADES.light.cap);
-  assert.equal(beamSettings('wide', createRun(run.seed)).range, 1.65);
+  stepRun(run, { lamp, toggleLight: true });
+  assert.equal(run.beam, null);
 });
 
-test('all starting flashlight levels select real optics and leave earned upgrades in the current run', () => {
-  for (const [level, [wide, focus]] of [[1.65, 2], [3.4, 4.5], [5.8, 7.5], [9, 12]].entries()) {
-    const options = { startingLight: level, populate: false };
-    const run = createRun('night', options);
-    assert.equal(run.startingLight, level);
-    assert.equal(run.metrics.upgrades, 0);
-    assert.equal(beamSettings('wide', run).range, wide);
-    assert.equal(beamSettings('focus', run).range, focus);
-    setLoot(run, 'light', 0, 0);
-    stepRun(run, { lamp });
-    assert.equal(run.player.upgrades.light, Math.min(3, level + 1));
-    assert.equal(run.metrics.upgrades, level === 3 ? 0 : 1);
-    assert.equal(run.startingLight, level);
-    assert.equal(createRun(run.seed, options).player.upgrades.light, level);
-  }
-});
-
-test('maximum starting optics leave the first supply slot open for a different upgrade', () => {
-  const run = createRun('night', { startingLight: 3 });
-  run.nextRelief = 0;
-  const drop = stepRun(run).find((event) => event.type === 'supply');
-  assert.ok(drop && drop.kind !== 'light');
-  assert.ok(!run.loot.some(item => item.kind === 'light'));
-});
-
-test('first timed supply is a reachable lens even without finishing a wave', () => {
+test('first timed supply is a reachable cell even without finishing a wave', () => {
   for (const arenaSize of Object.keys(ARENA_SIZES)) {
     const run = createRun('night', { arenaSize });
     run.player.protection = 100;
@@ -92,10 +54,10 @@ test('first timed supply is a reachable lens even without finishing a wave', () 
       drop ||= events.find((event) => event.type === 'supply');
       if (run.time < 34) assert.equal(drop, undefined);
     }
-    assert.equal(drop.kind, 'light');
+    assert.equal(drop.kind, 'battery');
     assert.ok(distance(drop, run.player) < 5);
     assert.ok(run.world.clearWalk(run.player, drop, 0.28));
-    assert.ok(run.loot.some((l) => l.kind === 'light' && l.x === drop.x && l.z === drop.z));
+    assert.ok(run.loot.some((l) => l.kind === 'battery' && l.x === drop.x && l.z === drop.z));
   }
 });
 
@@ -163,10 +125,9 @@ test('Hush reacts once to light in range and charges even under a steady beam', 
   const run = createRun('night', { populate: false });
   const e = addEnemy(run, 'shambler', 0, -5, { yaw: Math.PI });
   Object.assign(e, { appearance: 'shambler-hush', walk: 'Creep' });
-  stepRun(run, { lamp });
+  stepRun(run, { lamp, toggleLight: true });
   assert.equal(e.freezeUntil, undefined);
-  run.player.upgrades.light = 2;
-  stepRun(run, { lamp });
+  stepRun(run, { lamp, toggleLight: true });
   const start = e.z,
     end = e.freezeUntil;
   assert.ok(end > run.time);
@@ -212,32 +173,4 @@ test('late-wave speed limits preserve differences in pace and footstep timing', 
     slow.steps.map(([t]) => t),
     fast.steps.map(([t]) => t),
   );
-});
-
-test('only the first four optics are earned and both testing beams suppress every lens drop', () => {
-  assert.equal(UPGRADES.light.cap, 3);
-  const maximum = createRun('bright', { startingLight: 3 });
-  let previous = beamSettings('wide',maximum).powerScale;
-  for (const [startingLight,wide,focus] of [[4,18,24],[5,32,48]]) {
-    const run = createRun('bright', { startingLight });
-    run.pacing.nextQuiet = Infinity; // Exercise both reward sources on every simulated clear.
-    assert.equal(beamSettings('wide',run).range, wide);
-    assert.equal(beamSettings('focus',run).range, focus);
-    assert.ok(beamSettings('wide',run).powerScale > previous);
-    previous = beamSettings('wide',run).powerScale;
-    for (const time of [34,151,331,1500]) {
-      run.time = time;
-      run.nextRelief = time;
-      run.arenaShift.nextAt = time+30;
-      run.wave.spawned = run.wave.total;
-      run.wave.intermission = 0;
-      const batch = stepRun(run, { lamp });
-      assert.ok(batch.some(e => e.type === 'supply' && e.kind !== 'light'));
-      assert.ok(batch.some(e => e.type === 'waveClear'));
-      assert.ok(!run.loot.some(item => item.kind === 'light'));
-      assert.equal(run.player.upgrades.light, startingLight);
-      assert.equal(run.beam.range, wide);
-      run.wave.number++;
-    }
-  }
 });

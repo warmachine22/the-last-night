@@ -85,8 +85,8 @@ test('each controller uses its own target ray and click edge, even after turning
     ray.orientation.setFromUnitVectors(new Vector3(0, 0, -1), target.sub(ray.position).normalize());
     return projectMenuRay(panel, { position: ray.position, quaternion: ray.orientation });
   };
-  const hit = point(left, 480, 134);
-  assert.ok(Math.abs(hit.x - 480) < 1e-6 && Math.abs(hit.y - 134) < 1e-6);
+  const hit = point(left, 480, 53);
+  assert.ok(Math.abs(hit.x - 480) < 1e-6 && Math.abs(hit.y - 53) < 1e-6);
   point(right, 732, 302);
   assert.equal(update(), undefined);
   right.gamepad.buttons[0].pressed = true;
@@ -94,7 +94,7 @@ test('each controller uses its own target ray and click edge, even after turning
   settings.leftHanded = true;
   assert.equal(update(), undefined);
   left.gamepad.buttons[0].pressed = true;
-  assert.equal(update(), 'light:1');
+  assert.equal(update(), 'waves');
   assert.equal(update(), undefined);
   left.gamepad.buttons[0].pressed = false;
   update();
@@ -111,11 +111,10 @@ test('each controller uses its own target ray and click edge, even after turning
   xr.finish();
 });
 
-test('Quest settings and replay offer the same four normal levels and two manual test presets', () => {
-  for (const page of ['settings','results']) {
-    const { buttons } = menuLayout(page,state);
-    assert.deepEqual(buttons.filter(b=>b.id.startsWith('light:')).map(b=>b.text),
-      ['Level 1','Level 2','Level 3','Level 4','Test 5','Test 6']);
+test('Quest settings and replay retire the old level buttons', () => {
+  for (const page of ['settings', 'results']) {
+    const { buttons } = menuLayout(page, state);
+    assert.ok(!buttons.some(b => b.id.startsWith('light:')));
   }
 });
 
@@ -125,11 +124,11 @@ test('the Quest watch continues updating during a test run', t => {
   const dial = scene.children.find(child => child.material?.map?.image.width === 384).material.map;
   const hand = { position: new Vector3(.2, 1, -.5) };
   const view = { position: new Vector3(0, 1.7, 0) };
-  for (const startingLight of [3, 4, 5]) {
-    const run = createRun('watch', { startingLight });
+  const run = createRun('watch', { startingWave: 5 });
+  for (const battery of [.8, .15, 0]) {
     xr.drawWatch(run, hand, view);
     const first = dial.version;
-    run.time += 1;
+    run.player.battery = battery;
     xr.drawWatch(run, hand, view);
     assert.ok(dial.version > first);
   }
@@ -176,8 +175,8 @@ test('returning controller poses require release before a new grip, trigger or l
   xr.finish();
 });
 
-test('Quest wave jumps are reachable from settings and results, with a minimum light of level 4', () => {
-  const setup = { ...state, settings: { ...state.settings, startingWave: 40, startingLight: 1 } };
+test('Quest wave jumps are reachable from settings and results', () => {
+  const setup = { ...state, settings: { ...state.settings, startingWave: 40 } };
   const choices = menuLayout('waves', setup).buttons.filter(b => b.id.startsWith('wave:'));
   assert.deepEqual(choices.map(b => b.id), [1,5,10,15,20,25,30,35,40].map(w => 'wave:' + w));
   assert.equal(choices.find(b => b.style === 'selected').id, 'wave:40');
@@ -185,8 +184,5 @@ test('Quest wave jumps are reachable from settings and results, with a minimum l
     const layout = menuLayout(page, setup);
     const wave = layout.buttons.find(b => b.id === 'waves');
     assert.equal(menuHit(layout, wave.x + 10, wave.y + 10), 'waves');
-    const lights = layout.buttons.filter(b => b.id.startsWith('light:'));
-    assert.equal(lights[3].style, 'selected');
-    for (const b of lights.slice(0, 3)) assert.equal(menuHit(layout, b.x + 10, b.y + 10), undefined);
   }
 });

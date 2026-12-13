@@ -43,7 +43,7 @@ test('the 3-second warning and layout change run on the clock, even with no wave
     const run = createRun('subfloor', { populate: false, arenaSize });
     const arena = run.world.arena;
     const open = arena.openFloorPoints(20).filter((t) => !arena.blocks(t.x, t.z, 0.35));
-    open.forEach((t) => setLoot(run, 'light', t.x, t.z));
+    open.forEach((t) => setLoot(run, 'battery', t.x, t.z));
     const events = play(run, 32);
     assert.deepEqual(
       events.filter((e) => ['shiftWarning', 'earthShift'].includes(e.type)).map((e) => e.type),
@@ -169,6 +169,7 @@ test('Quest controls keep A/B/X/Y fixed while swapping the hand tools', () => {
     assert.ok(keys.pause && keys.cycleWeapon && keys.reload);
     assert.equal(keys.fire, !left);
     assert.equal(keys.toggleLight, left);
+    assert.equal(questButtons(pad(), pad(4), left).lampButton, true);
   }
 });
 
@@ -188,7 +189,7 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     saveSettings({ mode: 'arena', arenaSize: 'compact', seated: true, invertY: true, fov: 180, sensitivity: -2 });
     const prefs = loadSettings();
     assert.ok(!Object.hasOwn(prefs, 'seated'));
-    assert.equal(prefs.startingLight, 0);
+    assert.equal(Object.hasOwn(prefs, 'startingLight'), false);
     assert.equal(prefs.startingWave, 1);
     for (const bad of [-1, 0, 4, 16, 45, '40', null]) {
       saveSettings({ ...prefs, startingWave: bad });
@@ -196,21 +197,10 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     }
     saveSettings({ ...prefs, startingWave: 40, startingLight: 1 });
     assert.equal(loadSettings().startingWave, 40);
-    assert.equal(loadSettings().startingLight, 1);
-    for (const bad of [-1, 6, 1.5, '2', null]) {
-      saveSettings({ ...prefs, startingLight: bad });
-      assert.equal(loadSettings().startingLight, 0);
-      assert.equal(createRun('light', { startingLight: bad }).player.upgrades.light, 0);
-    }
-    for (const startingLight of [4,5]) {
-      saveSettings({ ...prefs, startingLight });
-      assert.equal(loadSettings().startingLight, startingLight);
-      const testRun = createRun('light test', {startingLight});
-      assert.equal(recordRun(testRun, 'test', 'TST').testing, true);
-      assert.ok(!listScores().some(row => row.id === 'test'));
-    }
-    saveSettings({ ...prefs, startingLight: 2 });
-    assert.equal(loadSettings().startingLight, 2);
+    assert.equal(Object.hasOwn(loadSettings(), 'startingLight'), false);
+    const testRun = createRun('wave test', { startingWave: 5 });
+    assert.equal(recordRun(testRun, 'test', 'TST').testing, true);
+    assert.ok(!listScores().some(row => row.id === 'test'));
     assert.ok(prefs.invertY);
     assert.equal(prefs.fov, 85);
     assert.equal(prefs.sensitivity, .25);
@@ -218,7 +208,7 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     saveSettings({ ...prefs, arenaSize: 'compact' });
     assert.equal(loadSettings().arenaSize, 'compact');
     const run = createRun('records', { startingLight: 1 });
-    run.player.upgrades.light = 3;
+    run.player.upgrades.battery = 2;
     values.set('thelastnight.scores.v1', JSON.stringify([{ id: 'archived', difficulty: 'legacy' }]));
     run.time = 45;
     run.player.kills = 26;
@@ -231,7 +221,7 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
       ['two', 'one'],
     );
     assert.equal(listScores('compact').length, 0);
-    assert.equal(listScores()[0].startingLight, 1);
+    assert.equal(Object.hasOwn(listScores()[0], 'startingLight'), false);
     assert.match(values.get('thelastnight.scores.v1'), /archived/);
   } finally {
     if (old) Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: old });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addEnemy, beamSettings, BUILD, createRun, ENEMIES, enemyPose, FLARE_MAX_ACTIVE, GUNS, resolvePlayerBeam, setLoot, shoot, STEP, stepRun, UPGRADES, waveProfile,
+  addEnemy, BUILD, createRun, ENEMIES, enemyPose, FLARE_MAX_ACTIVE, GUNS, resolvePlayerBeam, setLoot, shoot, STEP, stepRun, UPGRADES, waveProfile,
 } from '../src/simulation.js';
 import { ARENA_SIZES } from '../src/difficulty.js';
 import { ARENA_HEIGHT } from '../src/arena.js';
@@ -14,8 +14,8 @@ function advance(run, seconds, input = {}) {
   return events;
 }
 
-test('short-range flashlight keeps its charge, dry-fire sparks, spray can is removed, and zombies are 30% faster', () => {
-  assert.equal('battery' in UPGRADES, false);
+test('short-range flashlight can be recharged, dry-fire sparks, spray can is removed, and zombies are 30% faster', () => {
+  assert.equal('battery' in UPGRADES, true);
   assert.equal('lens' in UPGRADES, false);
   assert.equal('spraycan' in GUNS, false);
 
@@ -24,13 +24,12 @@ test('short-range flashlight keeps its charge, dry-fire sparks, spray can is rem
   const flRun = createRun('fl-mode', { populate: false });
   assert.equal('spraycan' in flRun.player.magazines, false);
   assert.equal(flRun.player.flashlight, true);
-  assert.equal(flRun.player.beam, 'wide');
   const lamp = { origin: { x: flRun.player.x, y: flRun.player.y + 1.4, z: flRun.player.z }, ray: { x: 0, y: 0, z: -1 } };
   advance(flRun, 40, { lamp });
-  assert.equal(flRun.player.battery, 1, 'flashlight must never run out of charge');
-  assert.equal(flRun.player.flashlight, true);
-  const wideBeam = resolvePlayerBeam(flRun, lamp, { x: flRun.player.x, y: flRun.player.y + 1.63, z: flRun.player.z });
-  assert.ok(wideBeam.range === 1.65 && wideBeam.angle === 0.49 && wideBeam.powerScale === .22);
+  assert.equal(flRun.player.battery, 0);
+  assert.equal(flRun.beam, null);
+  stepRun(flRun, { lamp, shake: true });
+  assert.ok(flRun.beam && flRun.beam.power > 0);
 
   flRun.player.ammo = 0;
   flRun.player.reserve = 0;
@@ -116,11 +115,11 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
       assert.equal(arena.allZonesConnected(blockedSet, pTile, reqTiles), true, `${sizeKey} shift ${s} partitioned arena!`);
     }
 
-    // All room sizes start with the same short-range lens.
+    // All room sizes start with the same beam.
     const lampAim = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
     const arenaBeam = resolvePlayerBeam(arenaRun, lampAim, { x: 0, y: 1.63, z: 0 });
-    assert.ok(arenaBeam.range === 1.65 && arenaBeam.angle === 0.49 && arenaBeam.powerScale === .22);
-    assert.equal('light' in UPGRADES, true);
+    assert.ok(arenaBeam.range === 5.8 && arenaBeam.angle === .54 && arenaBeam.power === 1);
+    assert.equal('light' in UPGRADES, false);
     assert.ok(arenaRun.player.reserve >= 50, 'arena should start with generous reserve ammo');
   }
 
@@ -206,17 +205,14 @@ test('Fight in Tight Space mode builds a 6-sided 6-door arena with connected pat
   run.enemies = [];
   const clearEv = advance(run, 0.2, {});
   assert.ok(clearEv.some(e => e.type === 'waveClear'));
-  assert.equal(run.loot.some(l => l.kind === 'light'), true, 'flashlight optics upgrade should spawn between early waves');
+  assert.equal(run.loot.some(l => l.kind === 'battery'), true, 'battery cell should spawn between early waves');
   assert.ok(run.loot.filter(l => l.kind === 'ammo').length >= 3, 'multiple generous ammo pickups should spawn between waves');
   assert.ok(run.loot.some(l => l.kind in UPGRADES), 'gun upgrades should spawn between waves');
   assert.ok(run.loot.some(l => l.kind === 'shotgun'));
 });
 
-test('starter flashlight cones, headshot kill event, non-attracting 3-flare cap & separate flare ammo', () => {
+test('headshot kill event, non-attracting 3-flare cap & separate flare ammo', () => {
   const run = createRun('flare-and-headshot', { populate: false });
-  assert.equal(run.player.beam, 'wide');
-  assert.deepEqual(beamSettings('wide'), { range: 1.65, angle: 0.49, powerScale: .22 });
-  assert.deepEqual(beamSettings('focus'), { range: 2, angle: 0.25, powerScale: .22 });
   assert.equal(FLARE_MAX_ACTIVE, 3);
 
   // Switch to flaregun with flashlight off: fire 4 flares -> capped at 3 burning, zero zombie noise/alert
@@ -256,18 +252,16 @@ test('starter flashlight cones, headshot kill event, non-attracting 3-flare cap 
   assert.equal(run.corpses.at(-1)?.headshot, true, 'corpse record must mark headshot kill for head explosion');
 });
 
-test('flashlight upgrades scale gradually, smooth diagonal pathing avoids grid turns, 4+ zombies flank, and waves grow gradually', () => {
-  // 1) Flashlight optics upgrade increases range & intensity step-by-step
-  const run = createRun('optics-and-ai', { mode: 'arena', arenaSize: 'spacious', populate: false });
+test('battery upgrades preserve the beam, smooth diagonal pathing avoids grid turns, 4+ zombies flank, and waves grow gradually', () => {
+  // 1) Cell pickups never change range or intensity
+  const run = createRun('battery-and-ai', { mode: 'arena', arenaSize: 'spacious', populate: false });
   const lamp = { origin: { x: 0, y: 1.4, z: 0 }, ray: { x: 0, y: 0, z: -1 } };
   const baseBeam = resolvePlayerBeam(run, lamp, { x: 0, y: 1.63, z: 0 });
-  assert.equal(baseBeam.range, 1.65);
-  assert.equal(baseBeam.powerScale, .22);
-
-  setLoot(run, 'light', run.player.x, run.player.z, 'test:light-1');
+  setLoot(run, 'battery', run.player.x, run.player.z);
   advance(run, 0.08, {});
   const lv1Beam = resolvePlayerBeam(run, lamp, { x: 0, y: 1.63, z: 0 });
-  assert.ok(lv1Beam.range > baseBeam.range && lv1Beam.powerScale > baseBeam.powerScale, 'flashlight optics must gradually improve beam range & power');
+  assert.equal(run.player.upgrades.battery, 1);
+  assert.deepEqual(lv1Beam, baseBeam);
 
   // 2) Smooth non-grid direct diagonal movement when line of sight is unobstructed
   // Pick a clear open spot near center to verify zombie moves diagonally rather than pure axis-aligned grid steps

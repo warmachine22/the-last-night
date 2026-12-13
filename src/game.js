@@ -1,8 +1,9 @@
-import { enterBody, leaveBody, handleSlot, toggleHead } from './body.js';
+import { LOW_CHARGE } from './flashlight.js';
+import { enterBody, leaveBody, handleSlot } from './body.js';
 import { createHands } from './vr-gear.js';
 import * as THREE from 'three';
 import {
-  beamSettings, BUILD, createRun, GUNS, initialLight, inspectFlashlights, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
+  BUILD, createRun, GUNS, inspectFlashlights, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
 import { START_WAVES, startingWaveNumber } from './progression.js';
 import { createPresentation, loadArt } from './presentation.js';
@@ -159,7 +160,6 @@ function start(seed = rapidSeed()) {
   useMouseDrag = false;
   run = createRun(seed, {
     arenaSize: settings.arenaSize,
-    startingLight: settings.startingLight,
     startingWave: settings.startingWave,
     populate: true,
   });
@@ -230,7 +230,7 @@ function resultScore() {
   $('result-initials').parentElement.hidden = !!outcome.testing;
   resultRank = outcome.testing ? 'Unranked test · ' : outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
   const progress = run.startingWave > 1 ? 'Started on wave ' + run.startingWave : run.arenaShift.version + ' shifts';
-  const modeTag = `${progress} · Starting light ${run.startingLight + 1} · `;
+  const modeTag = `${progress} · `;
   const resultNote = modeTag + run.rules.name + ' · ' + resultRank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
@@ -248,7 +248,7 @@ function inspectDeath() {
   p.battery = 1;
   p.flashlight = true;
   text('death-view-reason', deathMessage);
-  text('death-view-controls', touch ? 'Drag to look · Aim with light controls' : 'Drag to look · F / Q for light · Esc for results');
+  text('death-view-controls', touch ? 'Drag to look · Aim with light controls' : 'Drag to look · F for light · Esc for results');
   openResults();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
 }
@@ -301,13 +301,13 @@ function showScores() {
   const table = document.createElement('table');
   table.className = 'records';
   const headings = table.createTHead().insertRow();
-  for (const name of ['#', 'Player', 'Light', 'Wave', 'Time', 'Kills']) {
+  for (const name of ['#', 'Player', 'Wave', 'Time', 'Kills']) {
     const cell = document.createElement('th'); cell.scope = 'col'; cell.textContent = name; headings.append(cell);
   }
   const body = table.createTBody();
   for (const [i, row] of items.entries()) {
     const tr = body.insertRow();
-    for (const part of [i + 1, row.initials, (row.startingLight ?? 0) + 1, row.wave ?? '—', formatTime(row.time), row.kills]) {
+    for (const part of [i + 1, row.initials, row.wave ?? '—', formatTime(row.time), row.kills]) {
       tr.insertCell().textContent = part;
     }
   }
@@ -362,12 +362,6 @@ const waveLevels = START_WAVES.map(wave => {
 });
 $('next-wave').addEventListener('change', e => setStartingWave(Number(e.target.value)));
 
-const lightLevels = OPTICS.map((_, level) => {
-  const field = startChoice('light-levels', 'startingLight', level, lightName(level), setStartingLight);
-  if (level > MAX_LENS_UPGRADES) field.parentElement.className = 'test-optics';
-  return field;
-});
-
 function setStartingWave(wave) {
   settings.startingWave = startingWaveNumber(wave);
   saveSettings(settings);
@@ -375,39 +369,17 @@ function setStartingWave(wave) {
   menuRevision++;
 }
 
-const lightDistance = metres => metres + ' m (' + (metres / .3048).toFixed(1) + ' ft)';
 function showStartOptions() {
   const wave = settings.startingWave, testing = wave > 1;
-  const level = initialLight(settings.startingLight, wave), lens = OPTICS[level];
   waveLevels[START_WAVES.indexOf(wave)].checked = true;
   $('next-wave').value = wave;
   text('run-mode', testing ? 'Wave ' + wave + ' · Unranked test' : 'Endless survival');
   text('wave-hint', testing
-    ? 'Unranked test · All five weapons, full ammo, armor and flashlight ' + lightName(level) + '.'
+    ? 'Unranked test · All five weapons, full ammo, armor and maximum battery capacity.'
     : 'Wave 1 starts a normal run. Waves 5–40 give you full gear for unranked testing.');
   $('wave-hint').classList.toggle('testing', testing);
-  lightLevels.forEach((field, i) => field.disabled = testing && i < MAX_LENS_UPGRADES);
-  lightLevels[level].checked = true;
-  text('light-wide', 'Wide ' + lightDistance(lens.wide));
-  text('light-focused', 'Focused ' + lightDistance(lens.focus));
-  const left = Math.max(0, MAX_LENS_UPGRADES - level);
-  const detail = left ? left + ' more upgrade' + (left === 1 ? '' : 's') + ' available' : 'Maximum normal reach';
-  text('light-hint', lens.testDecay ? 'Test only · No optics drops or ranked score' : (level === 0 ? 'Default start' : 'New runs') + ' · ' + detail);
-  text('next-light-value', lightName(level) + ' · ' + lens.wide + ' m wide ↻');
-}
-
-function setStartingLight(level) {
-  settings.startingLight = level;
-  saveSettings(settings);
-  showStartOptions();
-  menuRevision++;
-}
-function cycleStartingLight() {
-  const level = initialLight(settings.startingLight, settings.startingWave);
-  setStartingLight(level + 1 < OPTICS.length ? level + 1 : initialLight(0, settings.startingWave));
 }
 showStartOptions();
-$('next-light').addEventListener('click', cycleStartingLight);
 
 let menuPage = '', returnToSettings = false;
 
@@ -554,7 +526,7 @@ renderer.xr.addEventListener('sessionend', () => {
   }
 });
 
-const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'toggleBeam', KeyE: 'interact', Space: 'fire' };
+const keyboard = { KeyR: 'reload', Tab: 'cycleWeapon', KeyF: 'toggleLight', KeyQ: 'shake', KeyE: 'interact', Space: 'fire' };
 document.addEventListener('keydown', event => {
   if (xr.active || switchingXR || event.ctrlKey || event.altKey || event.metaKey) return;
   if (phase === 'viewer') return viewer.keydown(event);
@@ -572,7 +544,7 @@ document.addEventListener('keydown', event => {
     if (event.code === 'Escape' || event.code === 'Enter') {
       event.preventDefault();
       openResults();
-    } else if (event.code === 'KeyF' || event.code === 'KeyQ') {
+    } else if (event.code === 'KeyF') {
       inspectFlashlights(run, { [keyboard[event.code]]: true });
     }
   } else if (phase === 'paused' && !event.repeat) {
@@ -801,9 +773,11 @@ function updateHUD(force = false) {
   $('rounds').lastChild.textContent = '/ ' + p.equippedReserve;
   const waiting = !run.pacing.quiet && run.wave.intermission > 0;
   const seconds = Math.ceil(waiting ? run.wave.intermission : run.arenaShift.nextAt - run.time);
-  const light = (p.flashlight && p.beam !== 'off' ? p.beam.toUpperCase() + ' ' + beamSettings(p.beam,run).range + 'm' : 'OFF') + (waiting ? ' · NEXT WAVE ' : ' · SHIFT ') + seconds+'s';
-  text('light-text', light);
-  $('charge').style.transform = 'scaleX(' + (run.arenaShift.nextAt-run.time)/30 + ')';
+  const charge = Math.ceil(p.battery * 100);
+  const power = p.flashlight ? 'LIGHT ' : 'OFF ';
+  text('light-text', power + charge + '%' + (waiting ? ' · NEXT ' : ' · SHIFT ') + seconds + 's');
+  $('charge').style.transform = 'scaleX(' + p.battery + ')';
+  $('charge').style.background = p.battery <= LOW_CHARGE ? '#ff764c' : '#93d4cd';
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));
   $('armor').setAttribute('aria-label', p.armor + ' armor charges');
   text('notice', groundWarning(run) || (run.time < noticeUntil ? notice : perfReport()));
@@ -859,7 +833,6 @@ function xrMenuInput(sample) {
     else if (page === 'paused' && sample.reload) action = 'angle';
     else if (page === 'paused' && sample.menuDifficulty) action = 'end';
   } else if (page === 'results') {
-    if (sample.menuDifficulty) return cycleStartingLight();
     if (sample.reload) action = 'inspect';
     else if (sample.interact) action = 'rematch';
   } else if (page === 'angle') {
@@ -907,10 +880,6 @@ function xrMenuInput(sample) {
     case 'right':
       if (handleSlot(run.player, key, value)) { menuRevision++; xr.pulse(key); }
       return;
-    case 'head':
-      if (toggleHead(run.player, settings.leftHanded ? 'right' : 'left')) menuRevision++;
-      return;
-    case 'light': return setStartingLight(Number(value));
     case 'size':
       arenaSelect.value = value;
       return arenaSelect.dispatchEvent(new Event('change'));
@@ -971,7 +940,7 @@ function simulate(t, sample, stereo) {
       ...(stereo ? hands.actions(sample, queued, aimed.tracking) : {}),
       aim: aimed.aim, lamp: aimed.beam,
       weaponUnavailable: stereo && !aimed.aim,
-      lampUnavailable: stereo && !aimed.beam,
+      lampUnavailable: stereo && !aimed.beam, reducedFlashes: settings.reducedFlashes,
     };
     roomX = roomZ = 0;
     for (const key of Object.keys(queued)) delete queued[key];
@@ -1001,7 +970,7 @@ function frame(now, xrFrame) {
         viewer.update(sample, elapsed);
       } else if (phase === 'inspect') {
         if (sample.reload) openResults();
-        else inspectFlashlights(run, sample);
+        else inspectFlashlights(run, { toggleLight: sample.toggleLight || sample.lampButton });
       } else if (phase === 'playing') {
         if (sample.pause) pause();
         else if (!sample.weaponTracked && sample.missingFor > 0.5) pause('Weapon controller tracking was lost.');
@@ -1025,9 +994,10 @@ function frame(now, xrFrame) {
   const view = trackedView(stereo, accumulator);
   const active = phase === 'playing', inspecting = phase === 'inspect', p = run.player;
   const aims = !active ? [] : view.tracking.aims ? Object.values(view.tracking.aims) : [view.aim].filter(Boolean);
-  const aimHits = settings.laserDot && !p.reload ? aims.map(aim => traceAim(run, aim)) : [];
+  const aimHits = settings.laserDot
+    ? aims.map(aim => p.reload?.weapon === (aim.item || p.weapon) ? null : traceAim(run, aim)) : [];
   const lightsActive = (active || inspecting) && p.flashlight;
-  const beam = lightsActive ? resolvePlayerBeam(run, view.beam, view.view?.position) : null;
+  const beam = lightsActive ? resolvePlayerBeam(run, view.beam, view.view?.position, settings.reducedFlashes) : null;
 
   presentation.update(run, dt, settings, view.tracking, {
     active, inspecting, stereo, calibration: calibrating, menu: phase === 'menu' && !stereo, beam,

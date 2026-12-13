@@ -7,22 +7,21 @@ export const otherHand = hand => hand === 'right' ? 'left' : 'right';
 export const slots = { pistol: 'Right hip', flaregun: 'Left hip', smg: 'Chest', shotgun: 'Left shoulder', carbine: 'Right shoulder' };
 export const inHand = (body, item) => HANDS.find(h => body[h] === item);
 export const isTool = item => Object.hasOwn(slots, item);
-export const freeHand = body => HANDS.find(h => !body[h]);
 
 export function enterBody(p, leftHanded) {
   const main = leftHanded ? 'left' : 'right';
-  p.body = { [main]: p.weapon, [otherHand(main)]: p.reload ? null : 'lamp',
-    mount: p.reload ? 'head' : 'hand', cooldowns: { [p.weapon]: p.cooldown } };
+  p.body = { [main]: p.weapon, [otherHand(main)]: 'lamp',
+    mount: 'hand', cooldowns: { [p.weapon]: p.cooldown } };
 }
 
 export function leaveBody(p) {
   if (!p.body) return;
+  if (p.reload) {
+    p.weapon = p.reload.weapon;
+    p.reload.next = [];
+  }
   p.cooldown = p.body.cooldowns[p.weapon] || 0;
   p.body = null;
-}
-
-export function canLoad(p) {
-  return !p.body || Boolean(inHand(p.body, p.weapon) && freeHand(p.body));
 }
 
 // A toggle is a single transaction, even if both controllers squeeze on
@@ -31,9 +30,9 @@ export function handleSlot(p, hand, slot) {
   const b = p.body;
   if (!b || !HANDS.includes(hand) || !slot) return false;
   const held = b[hand];
-  if (slot === 'head' || slot === 'clip') {
-    const mount = slot === 'head' ? 'head' : b[otherHand(hand)];
-    if (slot === 'clip' && !isTool(mount)) return false;
+  if (slot === 'clip') {
+    const mount = b[otherHand(hand)];
+    if (!isTool(mount)) return false;
     if (held === 'lamp') {
       b.mount = mount;
       b[hand] = null;
@@ -45,23 +44,23 @@ export function handleSlot(p, hand, slot) {
   else if (held === slot) b[hand] = null;
   else if (!held && !inHand(b, slot)) {
     b[hand] = slot;
-    p.weapon = slot;
+    if (!p.reload) p.weapon = slot;
   } else return false;
   const equipped = HANDS.map(h => b[h]).filter(isTool);
   if (equipped.length && !equipped.includes(p.weapon)) p.weapon = equipped[0];
-  if (!canLoad(p) || (p.reload && p.reload.weapon !== p.weapon)) p.reload = null;
+  if (p.reload && !inHand(b, p.reload.weapon)) p.reload = null;
   return true;
 }
 
-export function toggleHead(p, preferred) {
+export function toggleClip(p) {
   const b = p.body;
-  if (b.mount === 'head') return handleSlot(p, !b[preferred] ? preferred : freeHand(b), 'head');
-  if (b.mount === 'hand') return handleSlot(p, inHand(b, 'lamp'), 'head');
-  // A clipped light stays with the stowed item until it is drawn again.
-  if (!inHand(b, b.mount)) return false;
-  b.mount = 'head';
-  return true;
+  if (!b) return false;
+  const hand = inHand(b, 'lamp') || HANDS.find(h => !b[h]);
+  return handleSlot(p, hand, 'clip');
 }
+
+// Use the grip carrying the light, even when it is attached.
+export const lightHand = body => inHand(body, body.mount === 'hand' ? 'lamp' : body.mount);
 
 // Work in local-floor space. Ignore pitch and roll, and keep the torso
 // steady while looking down. A snap turn transforms the whole rig together.
@@ -103,7 +102,7 @@ export function createTorso() {
   };
 }
 
-export function gripTarget(p, hand, poses, sockets, head, previous) {
+export function gripTarget(p, hand, poses, sockets, previous) {
   const b = p.body, here = poses[hand]?.position;
   if (!b || !here) return null;
   const held = b[hand], opposite = b[otherHand(hand)], there = poses[otherHand(hand)]?.position;
@@ -111,8 +110,6 @@ export function gripTarget(p, hand, poses, sockets, head, previous) {
   const extra = key => previous === key ? .035 : 0;
   if (there && isTool(opposite) && (held === 'lamp' || (!held && b.mount === opposite))
       && here.distanceTo(there) < .235 + extra('clip')) return 'clip';
-  if ((held === 'lamp' || (!held && b.mount === 'head')) &&
-      here.y >= head.y - .085 && here.distanceTo(head) < .285 + extra('head')) return 'head';
   if (held === 'lamp') return null;
   let best = null, score = Infinity;
   for (const [id, at] of Object.entries(sockets)) {

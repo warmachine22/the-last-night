@@ -1,4 +1,5 @@
-import { HANDS, canLoad, handleSlot, inHand, isTool } from './body.js';
+import { BEAM, CELL_LIMIT, lampPower, stepBattery } from './flashlight.js';
+import { HANDS, handleSlot, inHand, isTool, lightHand } from './body.js';
 import { newGroundWatch, placeSwitches, stepGround, stepCircuits } from './encounters.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 import { GAITS, SPRINTS, WALKS } from './gaits.js';
@@ -17,7 +18,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '4.1.0';
+export const BUILD = '4.2.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -36,29 +37,11 @@ export const ENEMIES = {
   brute: { speed: 0.49, chaseSpeed: 1.20, height: 2.0, width: 0.36, hp: 6, windup: 0.82, reach: 1.35 },
 };
 
-// Hard cutoffs measured from the lens, in metres. Three's distance
-// attenuation starts fading the beam before it reaches each cutoff.
-// Stored settings and records use the original zero-based upgrade count.
-// Display levels 1–4 for normal optics, with two manual test presets above.
-export const MAX_LENS_UPGRADES = 3;
-export const OPTICS = [
-  { wide: 1.65, focus: 2, powerScale: .22 },
-  { wide: 3.4, focus: 4.5, powerScale: .45 },
-  { wide: 5.8, focus: 7.5, powerScale: .72 },
-  { wide: 9, focus: 12, powerScale: 1 },
-  { wide: 18, focus: 24, powerScale: 1.55, testDecay: 1.10 },
-  { wide: 32, focus: 48, powerScale: 2.1, testDecay: .88 },
-];
-export const lightName = index => (index > MAX_LENS_UPGRADES ? 'Test ' : 'Level ') + (index + 1);
-export function startingLightLevel(value) {
-  return Number.isInteger(value) && value >= 0 && value < OPTICS.length ? value : 0;
-}
-
 export const UPGRADES = {
   stride: { name: 'Adrenaline', cap: 2, color: '#6ce4be', description: '+6% movement speed' },
   magnet: { name: 'Scavenger', cap: 2, color: '#abbafe', description: '+0.65 m pickup radius' },
   ward: { name: 'Second wind', cap: 2, color: '#ffc49a', description: '+0.7 s protection after armor breaks' },
-  light: { name: 'Flashlight optics', icon: '☀', cap: MAX_LENS_UPGRADES, color: '#a8d5ff', description: 'A brighter beam with longer reach in both modes' },
+  battery: { name: 'Battery cell', cap: CELL_LIMIT, color: '#a8d5ff', description: '+3 seconds per full charge' },
   damage: { name: 'Hot loads', icon: '▲', cap: 3, color: '#ff8b70', description: '+damage & impact stagger' },
   pierce: { name: 'Piercing rounds', icon: '»', cap: 2, color: '#ffb36c', description: '+1 target per shot' },
   reload: { name: 'Speed loader', icon: '↻', cap: 3, color: '#f1cd86', description: '15% faster reload' },
@@ -82,14 +65,11 @@ const ARENA_RESERVE_MAX = 300;
 const FLARE_RESERVE_MAX = 36;
 export const FLARE_BURN = 18;
 export const FLARE_MAX_ACTIVE = 3;
-const FLARE_FLIGHT = 2.5;
 const FLARE_SPEED = 22;
 const FLARE_GRAVITY = 16;
 const MUZZLE_LIGHT_DURATION = 0.22;
 const MUZZLE_LIGHT_RANGE = 20;
 const DRY_SPARK_RANGE = 3.5;
-const beamCycle = { wide: 'focus', focus: 'off', off: 'wide' };
-
 const eye = (world, next, tall = 1.4) => ({ x: next.x, y: world.height(next.x, next.z) + tall, z: next.z });
 
 export function magazineCapacity(player) {
@@ -105,19 +85,8 @@ export function signalFlarePower(age) {
   return fade * fade * (3 - 2 * fade);
 }
 
-export function beamSettings(mode = 'wide', run = null) {
-  const focus = mode === 'focus';
-  const lens = OPTICS[run?.player?.upgrades?.light ?? 0];
-  return {
-    range: focus ? lens.focus : lens.wide,
-    angle: focus ? 0.25 : 0.49,
-    powerScale: lens.powerScale,
-    ...(lens.testDecay ? { testDecay: lens.testDecay } : {}),
-  };
-}
-
-const FIRST_LENS = ARENA_SHIFT_INTERVAL + 4;
-const lightLimit = time => time < 150 ? 1 : time < 330 ? 2 : MAX_LENS_UPGRADES;
+const FIRST_CELL = ARENA_SHIFT_INTERVAL + 4;
+const cellLimit = time => time < 150 ? 1 : CELL_LIMIT;
 
 export function waveProfile(waveNumber = 1) {
   const w = Math.max(1, Math.floor(waveNumber));
@@ -155,11 +124,13 @@ export function resolvedBeam(world, lamp, head) {
   return hit.t > 0.12 ? { ...lamp, origin: rayPoint(head, ray, hit.t - 0.12) } : null;
 }
 
-export function resolvePlayerBeam(run, lamp, head) {
-  const p = run.player, mode = p.beam;
-  if (!mode || mode === 'off') return null;
+export function resolvePlayerBeam(run, lamp, head, reduced = false) {
+  const p = run.player;
+  if (!p.flashlight || !lamp || (run.status === 'playing' && p.body && !lightHand(p.body))) return null;
+  const power = lampPower(p.battery, run.time, reduced);
+  if (!power) return null;
   const cast = resolvedBeam(run.world, lamp, head);
-  return cast ? { ...cast, ...beamSettings(mode, run), mode } : null;
+  return cast ? { ...cast, ...BEAM, power } : null;
 }
 
 export function inBeam(world, beam, at) {
@@ -221,7 +192,7 @@ function muzzleCover(world, aim) {
   if (range <= 0.01) return null;
   const ray = { x: dx / range, y: dy / range, z: dz / range };
   const hit = world.raycast(head, ray, range);
-  return hit && hit.t <= range ? { zone: 'cover', surface: hit.kind, point: rayPoint(head, ray, hit.t), ray } : null;
+  return hit && hit.t <= range ? { zone: 'cover', surface: hit.kind, normal: hit.normal, pillar: hit.object, point: rayPoint(head, ray, hit.t), ray } : null;
 }
 
 function prepareTargets(run, origin, ray, range, spread = 0) {
@@ -330,7 +301,7 @@ function newWave(number) {
 
 function availableUpgrades(run) {
   const levels = run.player.upgrades;
-  return Object.keys(UPGRADES).filter(k => levels[k] < (k === 'light' ? lightLimit(nightTime(run)) : UPGRADES[k].cap));
+  return Object.keys(UPGRADES).filter(k => levels[k] < (k === 'battery' ? cellLimit(nightTime(run)) : UPGRADES[k].cap));
 }
 
 function spawnWaveRewards(run, clearedWave) {
@@ -363,11 +334,11 @@ function spawnWaveRewards(run, clearedWave) {
 
   if (p.armor < 1 && clearedWave % 2 === 0 && clearedWave <= 3) place('armor1');
 
-  // Reserve a slot for the next lens once its time threshold is reached.
+  // Keep a place for a capacity cell until both have been collected.
   const upgradePool = availableUpgrades(run);
-  if (upgradePool.includes('light')) {
-    place('light');
-    const rest = upgradePool.filter(u => u !== 'light');
+  if (upgradePool.includes('battery')) {
+    place('battery');
+    const rest = upgradePool.filter(u => u !== 'battery');
     if (rest.length) place(rest[Math.floor(run.rng() * rest.length)]);
   } else if (upgradePool.length) {
     const first = upgradePool[(clearedWave - 1 + Math.floor(run.rng() * upgradePool.length)) % upgradePool.length];
@@ -379,12 +350,7 @@ function spawnWaveRewards(run, clearedWave) {
   }
 }
 
-// Preserve manual Test 5 and 6 optics and the player's normal saved preference.
-export function initialLight(level, wave) {
-  return Math.max(startingLightLevel(level), startingWaveNumber(wave) > 1 ? MAX_LENS_UPGRADES : 0);
-}
-
-export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingLight = 0, startingWave = 1 } = {}) {
+export function createRun(seed = 'last-night', { populate = true, arenaSize = 'grand', startingWave = 1 } = {}) {
   startingWave = startingWaveNumber(startingWave);
   const startOffset = waveOffset(startingWave);
   const key = arenaSizeKey(arenaSize);
@@ -398,7 +364,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
   for (let i = 0; i < arenaShift.version; i++) nextRoom(arenaShift, arenaShift.random);
   const world = createWorld(seed, { ...rules, initialDensity: arenaShift.room.walls });
   const upgrades = Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0]));
-  upgrades.light = initialLight(startingLight, startingWave);
+  if (startOffset) upgrades.battery = CELL_LIMIT;
   const magazines = { pistol: GUNS.pistol.capacities[0], flaregun: GUNS.flaregun.capacities[0] };
 
   const run = {
@@ -406,7 +372,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     mode: 'arena',
     difficulty: key,
     arenaSize: key,
-    startingLight: upgrades.light, startingWave, startOffset,
+    startingWave, startOffset,
     rules,
     world,
     populate,
@@ -434,7 +400,6 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
       reload: null,
       flashlight: true,
       battery: 1,
-      beam: 'wide',
       upgrades,
       kills: 0,
       headshots: 0,
@@ -455,7 +420,7 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     wave: newWave(startingWave),
     pacing: createPacing(seed, startOffset),
     arenaShift,
-    nextRelief: FIRST_LENS, nextFootfall: 0,
+    nextRelief: FIRST_CELL, nextFlares: 18, flareDraw: random(seed + ':flare-packs'), nextFootfall: 0,
     nextId: 1,
     nextAttack: 0,
     nextTacticsTick: 0,
@@ -576,55 +541,49 @@ function eliminate(run, e, headshot) {
   }
 }
 
+function pinFlare(flare, point, surface, normal, pillar) {
+  // Keep both the ember and light on the visible side of the surface.
+  Object.assign(flare, rayPoint(point, normal, .045), {
+    vx: 0, vy: 0, vz: 0, settled: true, surface, normal,
+    pillar, offset: pillar ? point.y - pillar.height : 0,
+  });
+  return flare;
+}
+
 function createSignalFlare(aim, blocked) {
+  if (blocked) return pinFlare({}, blocked.point, blocked.surface, blocked.normal, blocked.pillar);
   const ray = norm(aim.ray);
-  if (blocked) {
-    const point = rayPoint(blocked.point, blocked.ray, -0.09);
-    return { x: point.x, y: point.y, z: point.z, vx: 0, vy: 0, vz: 0, settled: true };
-  }
-  const point = rayPoint(aim.origin, ray, 0.06);
-  return { x: point.x, y: point.y, z: point.z, vx: ray.x * FLARE_SPEED, vy: ray.y * FLARE_SPEED, vz: ray.z * FLARE_SPEED, settled: false };
+  return { ...aim.origin, vx: ray.x * FLARE_SPEED, vy: ray.y * FLARE_SPEED, vz: ray.z * FLARE_SPEED, settled: false };
 }
 
 function advanceFlare(world, flare, dt) {
-  if (flare.settled) return;
-  flare.vy -= FLARE_GRAVITY * dt;
-  const dx = flare.vx * dt, dy = flare.vy * dt, dz = flare.vz * dt;
-  const stepDist = Math.hypot(dx, dy, dz);
-  if (stepDist > 0.0001) {
-    const dir = { x: dx / stepDist, y: dy / stepDist, z: dz / stepDist };
-    const hit = world.raycast({ x: flare.x, y: flare.y, z: flare.z }, dir, stepDist + 0.06, false);
-    if (hit) {
-      const stopT = Math.max(0, hit.t - 0.06);
-      flare.x += dir.x * stopT;
-      flare.y += dir.y * stopT;
-      flare.z += dir.z * stopT;
-      flare.vx = flare.vy = flare.vz = 0;
-      flare.settled = true;
-      return;
+  if (flare.settled) {
+    if (flare.pillar) {
+      flare.y = flare.pillar.height + flare.offset + flare.normal.y * .045;
+      if (flare.y <= .045) pinFlare(flare, { ...flare, y: 0 }, 'floor', { x: 0, y: 1, z: 0 });
     }
+    return;
   }
-  flare.x += dx;
-  flare.y += dy;
-  flare.z += dz;
-  const floor = world.height(flare.x, flare.z) + 0.04;
-  if (flare.y <= floor) {
-    flare.y = floor;
-    flare.vx = flare.vy = flare.vz = 0;
-    flare.settled = true;
-  }
+  const delta = { x: flare.vx * dt, y: (flare.vy - .5 * FLARE_GRAVITY * dt) * dt, z: flare.vz * dt };
+  const distance = Math.hypot(delta.x, delta.y, delta.z);
+  const dir = norm(delta);
+  // Include floor and ceiling, and sweep the full frame to catch thin surfaces.
+  const hit = world.raycast(flare, dir, distance + .002, true);
+  if (hit) return pinFlare(flare, rayPoint(flare, dir, hit.t), hit.kind, hit.normal, hit.object);
+  flare.vy -= FLARE_GRAVITY * dt;
+  flare.x += delta.x;
+  flare.y += delta.y;
+  flare.z += delta.z;
 }
 
 function updateSignalFlares(run, dt) {
-  for (const flare of run.signalFlares) {
-    if (!flare.settled) advanceFlare(run.world, flare, dt);
-  }
+  for (const flare of run.signalFlares) advanceFlare(run.world, flare, dt);
   run.signalFlares = run.signalFlares.filter(f => run.time - f.born < FLARE_BURN);
 }
 
 export function shoot(run, aim) {
   const { player: p, world } = run, gun = GUNS[p.weapon];
-  if (run.status !== 'playing' || p.cooldown > 0 || p.reload) return;
+  if (run.status !== 'playing' || p.cooldown > 0 || p.reload?.weapon === p.weapon) return;
   const o = aim.origin, center = norm(aim.ray);
   const blocked = muzzleCover(world, aim);
   const flashOrigin = blocked ? rayPoint(blocked.point, blocked.ray, -0.045) : (aim.effectOrigin ?? o);
@@ -732,12 +691,21 @@ export function shoot(run, aim) {
 
 }
 
-export function startReload(run) {
-  const p = run.player, gun = GUNS[p.weapon];
-  if (!canLoad(p) || p.reload || !p.equippedReserve || p.ammo >= magazineCapacity(p) || run.status !== 'playing') return false;
-  const duration = gun.reload * 0.85 ** p.upgrades.reload;
-  p.reload = { duration, left: duration, weapon: p.weapon };
-  emit(run, 'reload', { weapon: p.weapon });
+export function startReload(run, continuation = null) {
+  const p = run.player;
+  if (p.reload || run.status !== 'playing') return false;
+  // One press services both held items in sequence. Never pull an item
+  // out of storage, and skip full magazines or an empty reserve.
+  const candidates = continuation ?? (p.body
+    ? [p.weapon, ...HANDS.map(h => p.body[h]).filter(k => k !== p.weapon)]
+    : [p.weapon]);
+  const ready = candidates.filter(k => isTool(k) && (!p.body || inHand(p.body, k))
+    && (k === 'flaregun' ? p.flares : p.reserve) && p.magazines[k] < GUNS[k].capacities[p.upgrades.capacity]);
+  const [weapon, ...next] = ready;
+  if (!weapon) return false;
+  const duration = GUNS[weapon].reload * 0.85 ** p.upgrades.reload;
+  p.reload = { duration, left: duration, weapon, next };
+  emit(run, 'reload', { weapon });
   return true;
 }
 
@@ -749,7 +717,7 @@ function takeLoot(run, confirm, hand) {
 
   for (const l of nearby) {
     const k = l.kind;
-    if (k === 'light' && run.populate && p.upgrades.light >= lightLimit(nightTime(run))) continue;
+    if (k === 'battery' && run.populate && p.upgrades.battery >= cellLimit(nightTime(run))) continue;
     if (Object.hasOwn(p.magazines, k) || (k.startsWith('armor') && Number(k.at(-1)) <= p.armor)) continue;
     if (!run.world.clear(eye(run.world, p, 0.6), { ...l, y: l.y + 0.44 })) continue;
 
@@ -774,9 +742,7 @@ function takeLoot(run, confirm, hand) {
     } else if (k in UPGRADES && p.upgrades[k] < UPGRADES[k].cap) {
       p.upgrades[k]++;
       run.metrics.upgrades++;
-      const effect = k === 'light'
-        ? lightName(p.upgrades.light) + ' · ' + beamSettings('wide', run).range + ' m wide'
-        : k === 'capacity'
+      const effect = k === 'capacity'
         ? magazineCapacity(p) + (p.weapon === 'shotgun' ? ' shells' : ' rounds')
         : UPGRADES[k].description;
       take(run, l, UPGRADES[k].name + ' · ' + effect);
@@ -1114,19 +1080,12 @@ function updateEnemies(run, dt, lamps) {
 }
 
 export function inspectFlashlights(run, input) {
-  const p = run.player;
-  if (input.toggleLight) {
-    if (!p.flashlight && p.battery <= 0) emit(run, 'light', { on: false, empty: true });
-    else { p.flashlight = !p.flashlight; emit(run, 'light', { on: p.flashlight }); }
-  }
-  if (input.toggleBeam) {
-    p.beam = beamCycle[p.beam] || 'wide';
-    if (p.beam !== 'off') p.flashlight = true;
-    emit(run, 'beam', { mode: p.beam });
-  }
+  if (!input.toggleLight) return;
+  run.player.flashlight = !run.player.flashlight;
+  emit(run, 'light', { on: run.player.flashlight });
 }
 
-function lensSite(world, player, sites) {
+function cellSite(world, player, sites) {
   const facing = direction(player.yaw);
   const near = sites.filter(t => distance(t, player) > 1.5 && distance(t, player) < 5 &&
     world.clearWalk(player, t, .28));
@@ -1148,19 +1107,36 @@ function lensSite(world, player, sites) {
 
 function supply(run) {
   const p = run.player;
-  const recentLens = run.loot.some(item => item.kind === 'light' && !item.lost && run.time - item.born < 35);
-  const available = availableUpgrades(run).filter(k => k !== 'light' || !recentLens);
-  const kind = available.includes('light') ? 'light' :
+  const recentCell = run.loot.some(item => item.kind === 'battery' && !item.lost && run.time - item.born < 35);
+  const available = availableUpgrades(run).filter(k => k !== 'battery' || !recentCell);
+  const kind = available.includes('battery') ? 'battery' :
     available.length ? available[Math.floor(run.rng()*available.length)] : p.armor ? 'ammo' : 'armor1';
   const sites = run.world.arena.openFloorPoints(run.world.arena.tiles.length)
     .filter(t => !run.world.blocks(t.x,t.z,.3));
-  // The first lens must be discoverable even when the room is almost black.
-  const reach = kind === 'light' ? 3.6 : 5;
+  const reach = kind === 'battery' ? 3.6 : 5;
   sites.sort((a,b) => Math.abs(distance(a,p)-reach) - Math.abs(distance(b,p)-reach));
-  const site = kind === 'light' ? lensSite(run.world, p, sites) : sites[0];
+  const site = kind === 'battery' ? cellSite(run.world, p, sites) : sites[0];
   if (!site) return;
   setLoot(run,kind,site.x,site.z,undefined,24);
   emit(run,'supply',{x:site.x,y:.5,z:site.z,kind});
+}
+
+// Extra refills use their own stream so they never replace an upgrade
+// or change the gate sequence. Leave them unmarked on reachable floor.
+function dropFlarePack(run) {
+  const { player, world, flareDraw } = run;
+  const sites = world.arena.tiles.filter(t => {
+    const d = distance(player, t);
+    return d > 2 && d < 7 && !t.nearDoor && !t.solid && !t.targetHeight &&
+      !run.loot.some(l => !l.lost && distance(l, t) < .6) && world.clearWalk(player, t, .28);
+  });
+  if (!sites.length) {
+    run.nextFlares = run.time + 3;
+    return;
+  }
+  const site = sites[Math.floor(flareDraw() * sites.length)];
+  setLoot(run, 'flareAmmo', site.x, site.z, 'flares:' + run.nextFlares, 2);
+  run.nextFlares = run.time + 22 + flareDraw() * 8;
 }
 
 function openGates(run, count) {
@@ -1195,6 +1171,7 @@ function openGates(run, count) {
 function stepArenaState(run, dt) {
   const { world, player: p, wave, arenaShift } = run;
   const arena = world.arena;
+  if (run.populate && !run.pacing.quiet && !arenaShift.moving && run.time >= run.nextFlares) dropFlarePack(run);
   if (run.populate && !run.pacing.quiet && run.time >= run.nextRelief) {
     supply(run);
     run.nextRelief = run.time + 20 + run.rng()*8;
@@ -1284,28 +1261,30 @@ export function stepRun(run, input = {}, dt = STEP) {
   if (p.body) {
     for (const key of Object.keys(p.body.cooldowns))
       p.body.cooldowns[key] = Math.max(0, p.body.cooldowns[key] - dt);
-    if (p.reload && (!canLoad(p) || p.reload.weapon !== p.weapon)) p.reload = null;
+    if (p.reload && !inHand(p.body, p.reload.weapon)) p.reload = null;
   }
 
   if (p.reload) {
     p.reload.left -= dt;
     if (p.reload.left <= 0) {
-      const need = magazineCapacity(p) - p.ammo;
-      const takeRounds = Math.min(need, p.equippedReserve);
-      p.ammo += takeRounds;
-      p.equippedReserve -= takeRounds;
+      const { weapon, next } = p.reload;
+      const reserve = weapon === 'flaregun' ? 'flares' : 'reserve';
+      const need = GUNS[weapon].capacities[p.upgrades.capacity] - p.magazines[weapon];
+      const takeRounds = Math.min(need, p[reserve]);
+      p.magazines[weapon] += takeRounds;
+      p[reserve] -= takeRounds;
       p.reload = null;
-      emit(run, 'reloaded', { weapon: p.weapon, ammo: p.ammo });
+      emit(run, 'reloaded', { weapon, ammo: p.magazines[weapon] });
+      if (p.body && next?.length) startReload(run, next);
     }
   }
 
-  if (input.reload && (!p.body || (input.bothTracked && !input.braced))) startReload(run);
+  if (input.reload) startReload(run);
   if (!p.body && (input.slot != null || input.cycleWeapon)) selectSlot(run, input.slot, input.cycleWeapon);
   inspectFlashlights(run, input);
 
-  // Continuous infinite flashlight charge (never depletes; toggle on/off or wide/focus anytime)
-  p.battery = 1;
-  const activeLight = p.flashlight && p.beam !== 'off' && !input.lampUnavailable;
+  const available = !input.lampUnavailable && (!p.body || lightHand(p.body));
+  if (available) stepBattery(p, input, dt);
 
   stepArenaState(run, dt);
 
@@ -1336,7 +1315,7 @@ export function stepRun(run, input = {}, dt = STEP) {
     }
   }
   if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105)
-    && (l.kind !== 'light' || p.upgrades.light < (run.populate ? lightLimit(nightTime(run)) : UPGRADES.light.cap)));
+    && (l.kind !== 'battery' || p.upgrades.battery < (run.populate ? cellLimit(nightTime(run)) : CELL_LIMIT)));
 
   stepGround(run);
   if (run.status === 'dead') return run.events;
@@ -1349,7 +1328,7 @@ export function stepRun(run, input = {}, dt = STEP) {
     const selected = p.weapon;
     for (const hand of HANDS) {
       const action = input.actions?.[hand], kind = p.body[hand];
-      if (!isTool(kind) || !action?.aim || action.item !== kind || p.reload) continue;
+      if (!isTool(kind) || !action?.aim || action.item !== kind || p.reload?.weapon === kind) continue;
       if (!action.click && !(action.down && kind === 'smg')) continue;
       p.weapon = kind;
       p.cooldown = p.body.cooldowns[kind] || 0;
@@ -1370,7 +1349,7 @@ export function stepRun(run, input = {}, dt = STEP) {
   takeLoot(run, p.body ? !!input.pickupHand && !input.braced : input.interact && !usingPanel, input.pickupHand);
 
   const head = eye(world, p, p.eyeHeight);
-  run.beam = activeLight ? resolvePlayerBeam(run, input.lamp, head) : null;
+  run.beam = available ? resolvePlayerBeam(run, input.lamp, head, input.reducedFlashes) : null;
   updateSignalFlares(run, dt);
   updateEnemies(run, dt, activeBeams(run));
   for (const corpse of run.corpses) corpse.fallAge = Math.min(1.5, corpse.fallAge + dt);

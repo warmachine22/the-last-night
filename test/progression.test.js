@@ -107,16 +107,16 @@ test('overtime resets when the player is still clearing the last group', () => {
   assert.ok(stepRun(run).some(e => e.type === 'waveClear'));
 });
 
-test('a stockpile of spare lenses cannot skip a stage, and testing presets still work', () => {
-  const run = createRun('optics');
-  for (const [time, level] of [[34, 1], [149, 1], [150, 2], [329, 2], [330, 3]]) {
+test('spare cells respect the second cell unlock and runtime cap', () => {
+  const run = createRun('cells');
+  for (const [time, level] of [[34, 1], [149, 1], [150, 2], [329, 2], [330, 2]]) {
     run.time = time;
     run.arenaShift.nextAt = time + 30;
-    for (let i = 0; i < 3; i++) setLoot(run, 'light', run.player.x, run.player.z);
+    for (let i = 0; i < 3; i++) setLoot(run, 'battery', run.player.x, run.player.z);
     stepRun(run);
-    assert.equal(run.player.upgrades.light, level);
+    assert.equal(run.player.upgrades.battery, level);
   }
-  const preset = createRun('optics', { startingLight: 3 });
+  const preset = createRun('cells', { startingWave: 5 });
   stepRun(preset);
-  assert.equal(preset.player.upgrades.light, 3);
+  assert.equal(preset.player.upgrades.battery, 2);
 });

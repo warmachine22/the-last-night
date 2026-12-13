@@ -1,6 +1,6 @@
 import { createTorso, gripTarget, HANDS, isTool } from './body.js';
 import * as THREE from 'three';
-import { MAX_LENS_UPGRADES } from './simulation.js';
+import { LOW_CHARGE } from './flashlight.js';
 import { pointedSwitch } from './encounters.js';
 import { formatTime } from './records.js';
 import { WIDTH, HEIGHT, menuHit, menuLayout, paintMenu } from './xr-menu.js';
@@ -22,7 +22,7 @@ export function questButtons(right, left, leftHanded) {
     fire: button(weapon, 0), interact: button(weapon, 1),
     reload: button(right, 4), cycleWeapon: button(right, 5),
     toggleLight: button(light, 0),
-    toggleBeam: button(left, 4),
+    lampButton: button(left, 4),
     pause: button(left, 5),
     menuDifficulty: button(left, 4),
 
@@ -130,7 +130,8 @@ export function createXR(renderer, scene, rig) {
     const dual = p.body && HANDS.every(h => isTool(p.body[h]));
     const rounds = p.reload ? 'RELOADING' : dual ? 'L' + p.magazines[p.body.left] + ' R' + p.magazines[p.body.right]
       : p.body && !HANDS.some(h => isTool(p.body[h])) ? 'FREE' : p.ammo + ' / ' + p.equippedReserve;
-    const key = [time, run.wave.number, counter, rounds, p.armor, p.upgrades.light].join('|');
+    const charge = Math.ceil(p.battery * 100);
+    const key = [time, run.wave.number, counter, rounds, p.armor, charge, p.flashlight].join('|');
     if (lastReading === key) return;
     lastReading = key;
     dial.fillStyle = '#0a0d0f';
@@ -148,17 +149,10 @@ export function createXR(renderer, scene, rig) {
     dial.fillText(rounds, 18, 115, 159);
     dial.fillStyle = p.armor ? '#96e3ff' : '#483d3a';
     dial.fillRect(352, 28, 13, 32);
-    // Three blue segments below the countdown show collected optics.
-    if (p.upgrades.light > MAX_LENS_UPGRADES) {
-      dial.fillStyle = '#ffc36b';
-      dial.font = 'bold 18px monospace';
-      dial.fillText('TEST ' + (p.upgrades.light + 1), 195, 138);
-    } else {
-      for (let i=0; i<MAX_LENS_UPGRADES; i++) {
-        dial.fillStyle = i<p.upgrades.light ? '#a8d5ff' : '#2c373e';
-        dial.fillRect(195+i*57,128,51,7);
-      }
-    }
+    dial.fillStyle = charge <= LOW_CHARGE * 100 ? '#733621' : '#344146';
+    dial.fillRect(18, 126, 346, 11);
+    dial.fillStyle = charge <= LOW_CHARGE * 100 ? '#ff754d' : p.flashlight ? '#8fe0ca' : '#7f9098';
+    dial.fillRect(18, 126, 3.46 * charge, 11);
     dialTexture.needsUpdate = true;
   }
 
@@ -306,7 +300,7 @@ export function createXR(renderer, scene, rig) {
       const enabled = !!source && phase === 'playing' && !!p.body;
       const grip = enabled && squeezing && !pointer.squeezing;
       pointer.squeezing = !source || squeezing;
-      const target = enabled ? gripTarget(p, h, poses, sockets, rawView.position, pointer.target) : null;
+      const target = enabled ? gripTarget(p, h, poses, sockets, pointer.target) : null;
       if (target && target !== pointer.target) pulse(h, .14, 20);
       pointer.target = target;
       if (pointer.click) pointer.item = p.body?.[h];
@@ -320,7 +314,7 @@ export function createXR(renderer, scene, rig) {
     // Returning with a face button held must not move the lamp, reload
     // or resume a run. The first pose provides a new button baseline.
     if (!previousSources.right) pressed.reload = pressed.cycleWeapon = pressed.toggleMap = false;
-    if (!previousSources.left) pressed.pause = pressed.toggleBeam = pressed.menuDifficulty = false;
+    if (!previousSources.left) pressed.pause = pressed.lampButton = pressed.menuDifficulty = false;
     edges = gp;
     const rx = axis(right, 0);
     if ((phase === 'playing' || phase === 'inspect') && Math.abs(rx) > .68 && !turnHeld)

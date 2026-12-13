@@ -40,9 +40,9 @@ export function drawFieldMapAndInventory(ctx, width, height, run, showHint = tru
     const y = 205 + i * 32;
     const color = item.level ? UPGRADES[item.key].color : '#898582';
     label(item.name, right, y, color, 20, width - right - 120);
-    const value = item.key === 'light' ? (item.level > item.cap ? 'T' : 'L') + (item.level + 1)
-      : item.level + '/' + item.cap;
+    const value = item.level + '/' + item.cap;
     label(value, width - 100, y, color, 20);
   }
+  label('FLASHLIGHT   ' + Math.ceil(run.player.battery * 100) + '%', left, 460, '#8fe0ca', 20);
   if (showHint) label(room.hint, left, height - 46, gray, 22);
 }

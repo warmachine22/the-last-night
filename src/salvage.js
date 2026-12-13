@@ -44,19 +44,24 @@ function salvageMesh(id) {
       for (let i = 0; i < 4; i++) tube(x, .046, -.05 + i * .032, .005, .002, black);
       box(x, .024, -d / 2, .058, .028, .018, brass);
     }
-  } else if (id === 'flareAmmo') {
-    for (const x of [-.061, 0, .061]) {
+  } else if (id === 'flareAmmo' || id === 'flarePair') {
+    const pair = id === 'flarePair';
+    for (const x of pair ? [-.031, .031] : [-.061, 0, .061]) {
       tube(x, .032, 0, .029, .174, red, Math.PI / 2);
       tube(x, .032, .085, .031, .027, brass, Math.PI / 2);
       tube(x, .032, -.068, .03, .02, 0xefe5cc, Math.PI / 2);
     }
-    box(0, .033, 0, .19, .065, .03, iron);
-  } else if (id === 'light') {
-    tube(0, .041, 0, .091, .08, iron);
-    for (const y of [.01, .049, .08]) tube(0, y, 0, .096, .012, steel);
-    tube(0, .087, 0, .081, .007, 0x265c70);
-    tube(0, .091, 0, .065, .004, 0x6fd2e5);
-    parts.push(colored(new THREE.TorusGeometry(.075, .006, 6, 28), brass).rotateX(Math.PI / 2).translate(0,.09,0));
+    box(0, .033, 0, pair ? .13 : .19, .065, .03, iron);
+  } else if (id === 'battery') {
+    for (const x of [-.039, .039]) {
+      tube(x, .038, 0, .037, .177, 0x386077, Math.PI / 2);
+      tube(x, .038, -.074, .038, .025, brass, Math.PI / 2);
+      tube(x, .038, -.094, .018, .015, steel, Math.PI / 2);
+      tube(x, .038, .079, .0375, .018, steel, Math.PI / 2);
+      box(x,.075,-.036,.027,.002,.006,0xffebc8);
+      box(x,.075,-.036,.006,.002,.027,0xffebc8);
+    }
+    box(0, .038, .019, .152, .077, .042, black);
   } else if (id === 'armor1') {
     box(0,.044,.049,.39,.086,.36,0x3b4841);
     box(0,.095,.02,.29,.034,.25,iron);
@@ -122,7 +127,7 @@ export function glintStrength(world, beam, point, time, phase) {
   if (!inBeam(world, beam, point)) return 0;
   const d = Math.hypot(point.x - beam.origin.x, point.y - beam.origin.y, point.z - beam.origin.z);
   const pulse = Math.max(0, Math.cos(time * 4.25 + phase)) ** 10;
-  return (.16 + .74 * pulse) * clamp((beam.range - d) / .3, 0, 1);
+  return (beam.power ?? 1) * (.16 + .74 * pulse) * clamp((beam.range - d) / .3, 0, 1);
 }
 
 export function createSalvage(scene, art, layouts) {
@@ -154,7 +159,7 @@ export function createSalvage(scene, art, layouts) {
     for (const item of run.loot) {
       const d = Math.hypot(item.x-run.player.x,item.z-run.player.z);
       if (item.lost || d > Math.max(18,beam?.range || 0)) continue;
-      const entry = batch(item.kind);
+      const entry = batch(item.kind === 'flareAmmo' && item.amount === 2 ? 'flarePair' : item.kind);
       let mesh = entry.mesh;
       if (mesh.count === mesh.instanceMatrix.count) {
         const larger = new THREE.InstancedMesh(mesh.geometry, floor, mesh.count*2);

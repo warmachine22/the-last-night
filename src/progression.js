@@ -70,7 +70,7 @@ export function gateLimit(run) {
   // Let the first lone arrival and the sound of the first shift breathe.
   if (time < 180 && (arenaShift.nextAt - run.time <= 4 || arenaShift.moving)) return 0;
   if (time >= 30 && time < 32) return 0;
-  if (time < (player.upgrades.light ? 36 : 39)) return 1;
+  if (time < (player.upgrades.battery ? 36 : 39)) return 1;
   return Math.min(MAX_ACTIVE_ZOMBIES, paceAt(time).active);
 }
 

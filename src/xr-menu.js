@@ -3,7 +3,7 @@ import { ARENA_SIZES } from './difficulty.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 import { formatTime } from './records.js';
 import { START_WAVES } from './progression.js';
-import { GUNS, initialLight, lightName, MAX_LENS_UPGRADES, OPTICS } from './simulation.js';
+import { GUNS } from './simulation.js';
 
 // Canvas pixels are also the pointer hit coordinates. All pages use the same
 // physical panel, including when a setting changes or a submenu opens.
@@ -29,16 +29,8 @@ export function menuLayout(page, state) {
   const title = text => label(text, 44, 56, 43);
   const note = text => label(text, 44, 553, 24, muted);
   const testWave = s.startingWave > 1;
-  const level = initialLight(s.startingLight, s.startingWave), lens = OPTICS[level];
   const waveButton = (x, w) => button('waves', 'Starting wave   /   ' + s.startingWave + '   ›', x, 23, w, 61,
     testWave ? 'selected' : '');
-  const lightChoices = y => {
-    label(testWave ? 'Test light · 4+' : lens.testDecay ? 'Test only · Unranked' : 'Starting light',
-      44, y + 16, 25, testWave || lens.testDecay ? red : paper, 260);
-    label(lens.wide + ' m wide  /  ' + lens.focus + ' m focus', 44, y + 48, 20, muted, 258);
-    OPTICS.forEach((_, i) => button('light:' + i, lightName(i), 316 + i * 112, y, 104, 65,
-      testWave && i < MAX_LENS_UPGRADES ? 'disabled' : level === i ? 'selected' : ''));
-  };
   const stats = () => label(formatTime(run.time) + '   /   Wave ' + run.wave.number + '   /   ' +
     run.player.kills + ' kills   /   ' + run.rules.name, 44, 155, 28, mint);
   switch (page) {
@@ -46,9 +38,9 @@ export function menuLayout(page, state) {
       label('BLACKWATER   /   STANDING VR', 48, 64, 25, red, 600, 'bold monospace');
       label(versionLabel, 830, 64, 27, paper, 155, 'bold monospace');
       label('THE LAST NIGHT', 44, 157, 86, paper, 690, 'Anton, sans-serif');
-      label(ARENA_SIZES[s.arenaSize].name + '    /    Flashlight ' + lightName(level), 48, 245, 29);
-      label(testWave ? 'Wave ' + s.startingWave + '   /   Full gear   /   Unranked test'
-        : 'Search walls for switches. Hear digging? Move away.', 48, 290, 26, testWave ? mint : muted);
+      label(ARENA_SIZES[s.arenaSize].name + '    /    Wave ' + s.startingWave, 48, 245, 29);
+      label(testWave ? 'Full gear   /   Unranked test'
+        : 'Shake the hand carrying the light to recharge it.', 48, 290, 26, testWave ? mint : muted);
       button('start', tracked ? 'Start run' : 'Connect both controllers', 44, 339, 490, 81, tracked ? 'primary' : 'disabled');
       button('exit', 'Exit VR', 550, 339, 250, 81);
       button('settings', 'Settings', 44, 435, 370, 76);
@@ -60,7 +52,8 @@ export function menuLayout(page, state) {
       title('Settings');
       waveButton(316, 460);
       button('back', 'Done', 792, 23, 188, 61, 'primary');
-      lightChoices(99);
+      label('Flashlight', 44, 131, 26, mint);
+      label('Shake to charge   /   X for power   /   B to clip or unclip', 316, 131, 24, paper);
       label('Arena size', 44, 209, 26);
       Object.entries(ARENA_SIZES).forEach(([key, size], i) =>
         button('size:' + key, size.diameter + ' m', 346 + i * 129, 176, 119, 65, s.arenaSize === key ? 'selected' : ''));
@@ -83,7 +76,7 @@ export function menuLayout(page, state) {
           44 + i % 3 * 316, 158 + Math.floor(i / 3) * 97, 302, 84, wave === s.startingWave ? 'selected' : '');
       });
       label('Waves 5–40 are unranked tests.', 44, 493, 27, mint);
-      label('All five weapons, full ammo, armor and at least a Level 4 flashlight.', 44, 540, 24, paper);
+      label('All five weapons, full ammo, armor and maximum battery capacity.', 44, 540, 24, paper);
       break;
     case 'paused':
       title('Paused');
@@ -102,11 +95,11 @@ export function menuLayout(page, state) {
         ['Grip', 'Tap at a slot to draw or return gear. Either hand works.'],
         ['Hips', 'Left · Flare gun      /      Right · Pistol'],
         ['Shoulders', 'Left · Shotgun      /      Right · Carbine      /      Chest · SMG'],
-        ['Flashlight', 'B moves it to your head or a free hand. X cycles the beam.'],
-        ['Clip light', 'Bring hands close. Tap grip on the light or empty hand.'],
+        ['Flashlight', 'X toggles power. Shake the hand carrying the light to charge.'],
+        ['Clip light', 'B attaches it to a held item or returns it to a free hand.'],
         ['Trigger', 'Use the item in that hand or activate a wall switch.'],
         ['Pick up', 'Tap grip with an empty hand near floor gear.'],
-        ['Reload', 'A needs a free hand. Release the support grip first.'],
+        ['Reload', 'Press A even with both hands occupied.'],
         ['Move / turn', 'Left stick / right stick. Stay inside your play area.'],
         ['Pause', 'Y opens the menu. Body slots lets you manage both hands.'],
       ];
@@ -136,12 +129,11 @@ export function menuLayout(page, state) {
         y += 66;
       }
       const held = inHand(body, 'lamp');
-      const status = held ? held + ' hand' : body.mount === 'head' ? 'head' : GUNS[body.mount].name;
+      const status = held ? held + ' hand' : GUNS[body.mount].name;
       label('Light  /  ' + status, 44, 508, 24, mint, 432);
       const hand = held || inHand(body, body.mount);
       const canClip = hand && (held ? isTool(body[otherHand(hand)]) : !body[otherHand(hand)]);
-      const canMove = body.mount === 'head' ? !body.left || !body.right : hand;
-      button('head', body.mount === 'head' ? 'To hand' : 'To head', 494, 477, 235, 62, canMove ? '' : 'disabled');
+      label('Charge  ' + Math.ceil(run.player.battery * 100) + '%', 494, 508, 25, muted, 229);
       button((held || otherHand(hand))+':clip', held ? 'Clip light' : 'Unclip light', 744, 477, 235, 62, canClip ? '' : 'disabled');
       label('A clipped light goes dark while its item is stowed.',44,566,21,muted);
       break;
@@ -171,8 +163,8 @@ export function menuLayout(page, state) {
       waveButton(520, 460);
       label(deathMessage, 44, 111, 26, muted);
       stats();
-      label((run.startingWave > 1 ? 'From wave ' + run.startingWave + '   /   ' : '') + lightName(run.startingLight) + '   /   ' + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
-      lightChoices(249);
+      label((run.startingWave > 1 ? 'From wave ' + run.startingWave + '   /   ' : '') + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
+      label('Next run   /   Wave ' + s.startingWave + (testWave ? '   /   Unranked test' : '   /   Normal start'), 44, 289, 26, paper);
       pair(351, ['start', tracked ? 'New run' : 'Connect both controllers', tracked ? 'primary' : 'disabled'],
         ['rematch', 'Same seed', tracked ? '' : 'disabled']);
       pair(445, ['inspect', 'Look around'], ['home', 'Main menu']);
@@ -246,7 +238,7 @@ export function paintMenu(ctx, layout, state, cover, hovered) {
     ctx.lineWidth = hot ? 4 : 2;
     ctx.stroke();
     ctx.fillStyle = style === 'disabled' ? '#90999c' : style === 'danger' ? red : paper;
-    ctx.font = 'bold ' + (id.startsWith('light:') ? 23 : w < 110 ? 40 : w < 200 ? 26 : 29) + 'px sans-serif';
+    ctx.font = 'bold ' + (w < 110 ? 40 : w < 200 ? 26 : 29) + 'px sans-serif';
     ctx.textAlign = toggle ? 'left' : 'center';
     ctx.fillText(text, toggle ? x + 22 : x + w / 2, y + h / 2 + 1, w - (toggle ? 125 : 22));
     if (toggle) {

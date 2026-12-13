@@ -1,19 +1,21 @@
 import * as THREE from 'three';
-import { HANDS, canLoad, inHand, isTool, otherHand, handleSlot, toggleHead } from './body.js';
+import { createShakeDetector } from './flashlight.js';
+import { HANDS, lightHand, inHand, isTool, otherHand, handleSlot, toggleClip } from './body.js';
 import { createGunHandling, heldPose, mountedAim, reloadMount, shotgunPumpTravel } from './held-tools.js';
 
-const forward = new THREE.Vector3(0, 0, -1);
 const shift = (pose, offset) => ({
   position: offset.applyQuaternion(pose.quaternion).add(pose.position),
   quaternion: pose.quaternion,
 });
 
 export function createHands(xr, layouts, settings) {
+  const shake = createShakeDetector();
   const motion = { left: createGunHandling(), right: createGunHandling() };
   const tuning = { left: { ...settings, leftHanded: true }, right: { ...settings, leftHanded: false } };
   let shotAt = -Infinity;
 
   function reset(p) {
+    shake.reset();
     for (const hand of HANDS) motion[hand].reset(isTool(p.body?.[hand]) ? p.body[hand] : 'pistol', true);
     shotAt = -Infinity;
   }
@@ -21,9 +23,8 @@ export function createHands(xr, layouts, settings) {
   function input(p, sample, queued, dt) {
     const b = p.body;
     if (!sample || !b) return;
-    const preferred = settings.leftHanded ? 'right' : 'left';
     if (sample.cycleWeapon) {
-      const moved = toggleHead(p, preferred);
+      const moved = toggleClip(p);
       xr.pulse('right', moved ? .32 : .1, moved ? 40 : 95);
     }
     for (const h of HANDS) {
@@ -50,11 +51,14 @@ export function createHands(xr, layouts, settings) {
       motion[h].updateBrace(item, tracking, layouts[item], tuning[h], !b[opposite] && !p.reload,
         !tracking.lamp ? null : spare.squeezing && !spare.target, dt);
     }
-    if (sample.reload) {
-      if (canLoad(p) && sample.tracked && !braced()) queued.reload = true;
-      else xr.pulse('right', .18, 110);
+    if (sample.reload) queued.reload = true;
+    if (sample.lampButton) queued.toggleLight = true;
+    const carrier = lightHand(b);
+    if (shake.sample(carrier && carrier + ':' + b.mount, sample.poses[carrier]?.position, sample.origin, dt)
+        && p.battery < .999) {
+      queued.shake = true;
+      xr.pulse(carrier, .18, 32);
     }
-    if (sample.toggleBeam) queued.toggleBeam = true;
   }
 
   function resolve(p, view, lead, reference, time) {
@@ -64,7 +68,7 @@ export function createHands(xr, layouts, settings) {
     for (const h of HANDS) {
       const item = b[h], other = otherHand(h);
       if (!isTool(item) || !hands[h]) continue;
-      const pump = item === 'shotgun' ? shotgunPumpTravel(time + lead - shotAt, p.reload) : 0;
+      const pump = item === 'shotgun' ? shotgunPumpTravel(time + lead - shotAt, p.reload?.weapon === item ? p.reload : null) : 0;
       const solved = motion[h].resolve({ weapon: hands[h], lamp: b[other] ? null : hands[other] },
         layouts[item], view.view, tuning[h], true, false, lead, reference, pump);
       if (!b[other] && solved.support) hands[other] = solved.support;
@@ -79,10 +83,7 @@ export function createHands(xr, layouts, settings) {
     const lampHand = inHand(b, 'lamp');
     let light, scale = 1;
     if (lampHand) light = hands[lampHand];
-    else if (b.mount === 'head' && view.view) {
-      const ray = forward.clone().applyQuaternion(view.view.quaternion);
-      view.beam = { origin: view.view.position.clone().addScaledVector(ray, .15), ray };
-    } else if (isTool(b.mount)) {
+    else if (isTool(b.mount)) {
       const pose = tools[b.mount] || (!inHand(b, b.mount) && t.sockets[b.mount]);
       if (pose) {
         scale = .48;
@@ -103,7 +104,7 @@ export function createHands(xr, layouts, settings) {
       const key = sample?.hands[h];
       actions[h] = { aim: tracking.aims?.[h], item: queued[h] || key?.item, click: !!queued[h], down: key?.down };
     }
-    return { actions, bothTracked: !!sample?.tracked, braced: braced() };
+    return { actions, braced: braced() };
   }
   function shot(e, time) {
     motion[e.hand].kick(e.hand === 'left');

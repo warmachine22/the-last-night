@@ -6,7 +6,7 @@ A single-player, endless survival game built for standing VR on Quest, with a mo
 
 Six gates feed the room. A warning sounds three seconds before the walls shift, every 30 seconds. Intake, Furnace, Isolation, Blackout, Surge and The Sump rotate in shuffled sets of six. Each brings its own lighting, fog, wall density, enemy mix and pace. The survival clock controls entrance spacing, group size and which infected can appear. A wave ends when you clear its last group. Let the fight stall after the final gate and more infected will arrive. The usual salvage break lasts six seconds. Sometimes the lights and ambient noise fade, leaving a longer silence before the next gate.
 
-The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. A quick first clear allows the second gate at 32 seconds. If the first infected is still alive, the gate waits until 36 seconds with improved optics or 39 seconds without. Later gaps shorten when the room is clear. The first five waves start with 3, 4, 5, 6 and 7 infected on the schedule. Extra arrivals are possible if you stall.
+The first gate opens nine seconds in. Use the flashlight to find the floor and listen for a gate, a growl and footsteps from the approaching zombie. A shot briefly lights the path and flares leave a pool of light. A quick first clear allows the second gate at 32 seconds. If the first infected is still alive, the gate waits until 36 seconds with a battery upgrade or 39 seconds without. Later gaps shorten when the room is clear. The first five waves start with 3, 4, 5, 6 and 7 infected on the schedule. Extra arrivals are possible if you stall.
 
 | Time survived | New threats that can appear |
 | --- | --- |
@@ -25,7 +25,7 @@ The automatic ceiling lights stay off until the first shift and during Blackout.
 
 ### Starting wave
 
-Open **Settings → Starting wave** on Quest or PC. Select **1** for the normal opening. Waves **5–40** start unranked tests with all five weapons, full magazines, maximum reserves, one vest and at least a Level 4 flashlight. Test 5 and 6 still work. Lower flashlight preferences return when you go back to wave 1. Other upgrades remain collectible.
+Open **Settings → Starting wave** on Quest or PC. Select **1** for the normal opening. Waves **5–40** start unranked tests with all five weapons, full magazines, maximum reserves, one vest and both battery upgrades. A normal run starts with the standard battery. Other upgrades remain collectible.
 
 The setting persists on this browser. Changing it during a pause affects the next run. After death, change the starting wave on the results screen and select **New run** or **Same seed**. Play continues beyond wave 40.
 
@@ -63,22 +63,17 @@ Staying within about 2.25 m of the center of your recent path for 15 seconds tri
 
 The Buried is a floor hazard separate from the wave. Preview the animation under **Zombie viewer → Listener → The Buried · Emerge**.
 
-### Flashlight
+### Flashlight and flares
 
-Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, point at the level on the results panel, select it with the trigger, then choose **Same seed**. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
+The flashlight has one fixed beam. Its central spot fades to a softer edge and cuts off at 5.8 m. The wrist bar on Quest and the percentage on screen show the remaining charge. A full battery lasts 26 seconds. The light weakens and flickers below 20%. **Reduced flashes** keeps the gradual dimming and removes the flicker.
 
-At level 1, the first lens appears on the floor at 34 seconds. Levels 3 and 4 become available at 2:30 and 5:30 through supplies and wave rewards. Level 4 is the maximum you can earn. The previous settings 0–3 are now called levels 1–4 and keep the same brightness.
+Make a few short back-and-forth shakes with the controller carrying the light. When clipped, shake the controller holding the item it’s attached to. On PC tap **Q** repeatedly, or tap **Shake** on touch screens. Each registered stroke restores about 2.6 seconds. The lamp can recharge while switched off. A stowed light stays dark and holds its charge until drawn.
 
-**Test 5 and Test 6** are manual starting presets. They extend beam reach, thin fog while the light is on and suppress all further optics drops. These runs stay out of local rankings. Select a normal level to resume ranked play. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
+Look for blue battery cells on the floor. The first timed supply arrives at 34 seconds, and a second upgrade becomes available after 2 minutes 30 seconds. Each cell adds three seconds to a full charge, up to 32 seconds. Picking up a cell preserves the current charge percentage. Reach and brightness stay the same.
 
-| Optics | Wide | Focus |
-| --- | ---: | ---: |
-| 1 (default) | 1.65 m | 2 m |
-| 2 | 3.4 m | 4.5 m |
-| 3 | 5.8 m | 7.5 m |
-| 4 | 9 m | 12 m |
-| Test 5 | 18 m | 24 m |
-| Test 6 | 32 m | 48 m |
+Flares stick to walls, ceilings and floors. Each lights the area for up to 18 seconds. Three can burn at once. In addition to wave rewards, red pairs of flares start appearing on reachable floor around 18 seconds in and then every 22–30 seconds. Quiet periods and moving walls can delay them.
+
+### Infected and salvage
 
 Eight infected share three families. Listen for uneven steps and dragging feet. Hush wears a blindfold and freezes briefly the first time the light catches it on approach. Scuttler runs low and weaves until it commits to a sprint.
 
@@ -99,7 +94,7 @@ Each shrieker has a continuous run loop as well as the full burst with its warni
 
 Open the HTTPS site in Quest Browser and choose **Enter VR** with both Touch controllers connected. Stand up before entering VR. Tracking uses your actual height above the floor, including natural leaning and ducking. Use a clear play area and stay inside your physical boundary. The arena size describes the virtual space.
 
-Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a level or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting wave, starting light and arena size apply to new runs only.
+Point with either controller and press its trigger to select a highlighted button. Select **Settings** at the title or on the pause menu. Choose a wave or size directly, switch a preference on or off, or point at any position on the volume bar. Changes save immediately. Starting wave and arena size apply to new runs only.
 
 | In the headset | Control |
 | --- | --- |
@@ -110,10 +105,10 @@ Point with either controller and press its trigger to select a highlighted butto
 | Use a held item | Trigger on that controller |
 | Draw or stow | Tap grip with either hand at the matching slot |
 | Collect equipment | Tap grip with an empty hand near the item |
-| Move flashlight between hand and head | B, or tap grip at your temple |
-| Attach or detach flashlight | Bring your hands close and tap grip on the flashlight hand to attach, or the empty hand to detach |
-| Light power and beam width | Trigger when handheld, X cycles wide, focus and off in any position |
-| Reload | Press A with the other hand free and both controllers tracked. Release any support grip first. |
+| Charge light | Shake whichever controller carries the handheld or clipped light |
+| Attach or detach flashlight | Press B. Alternatively, bring your hands close and tap grip on the flashlight hand to attach, or the empty hand to detach |
+| Light power | Press X, or use the trigger on a handheld light |
+| Reload | Press A even with both hands occupied. One press reloads the held items that need it in sequence. |
 | Manage equipment while paused | Select Body slots |
 | Pause or resume | Y |
 | Survival kit | Select Survival kit or press B on the pause menu |
@@ -121,7 +116,7 @@ Point with either controller and press its trigger to select a highlighted butto
 | End the run without a score | Select End run on the pause menu, then confirm |
 | After death | Select New run, Same seed, Look around or Main menu |
 
-The right hip holds the pistol, the left hip the flare gun, and the chest the SMG. The left shoulder holds the shotgun and the right shoulder the carbine once found. Reach near the front of the shoulder for tracking. A short vibration marks each active slot. Either hand can draw an item. A mounted light goes dark when its item is stowed. Draw it again to recover the light. VR never reloads automatically. Filling the spare hand interrupts an active reload.
+The right hip holds the pistol, the left hip the flare gun, and the chest the SMG. The left shoulder holds the shotgun and the right shoulder the carbine once found. Reach near the front of the shoulder for tracking. A short vibration marks each active slot. Either hand can draw an item. A mounted light goes dark when its item is stowed. Draw it again to recover the light. VR never reloads automatically. Stowing the item being reloaded interrupts its reload.
 
 Use the wrist opposite your starting hand to check elapsed time, wave, countdown and supplies. When both hands hold weapons the wrist shows left and right counts. The display hides when you lift that hand to eye level. The title screen also has controls, a field guide and settings for desktop and touch.
 
@@ -134,7 +129,7 @@ Choose **Play on PC**. The same arena, shift timer, enemies, loot, difficulty an
 | Move and look | WASD and mouse |
 | Walk slowly | Hold Shift |
 | Focus the view | Hold right mouse |
-| Flashlight and beam width | F and Q |
+| Flashlight | F toggles power. Tap Q repeatedly to charge. |
 | Pick up gear | E |
 | Cycle equipment | Mouse wheel in either direction, or Tab |
 | Choose a slot | 1–5, in pickup order |
@@ -147,7 +142,7 @@ Click **Resume** to capture the mouse again after leaving the tab. If the browse
 
 In a browser with an immersive WebXR headset connected, pause the PC game and choose **Continue in VR**. Stand in a clear space, then resume in the headset. To switch back, press Y and select **Exit VR**. The game stays paused until you choose **Resume**. Exiting through the headset system menu also pauses the run.
 
-Switching views uses the current browser tab. PC uses conventional single-item controls. Entering VR places the selected item in the preferred hand and starts the light in the other hand, or on the head during a reload. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
+Switching views uses the current browser tab. PC uses conventional single-item controls. Entering VR places the selected item in the preferred hand and starts the light in the other hand. Charge carries over. A PC browser and the standalone Quest Browser are separate sessions and do not transfer runs or scores between devices.
 
 ## Build and host
 
@@ -170,10 +165,12 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 
 ## Headset release check
 
-1. Use each hand to select a light level, adjust volume and return to the title. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower your wrist to read the timer, and pause and resume with Y.
+1. Use each hand to select a starting wave, adjust volume and return to the title. Confirm both controllers track while standing and the camera follows your real height when you duck. Switch handedness, lower your wrist to read the timer, and pause and resume with Y.
 2. Play into multiple room changes. Check the countdown, visibility of enemies under low lighting, positional audio at each gate, and movement around newly raised walls.
 3. Check frame pacing at the 18-enemy cap, with overlapping effects and during a shift. The target is 72 Hz, about 13.9 ms per frame. Record the headset model and browser version alongside results.
 4. Check that tracking loss or an interrupted session pauses play. Finish a run, inspect the scene, replay the seed and verify that the best time persists after a page reload.
 5. In a PC browser with WebXR available, pause, switch to VR, resume, then exit VR. Check position, heading, inventory and timer after each switch. Check mouse capture, field of view and quick slots after returning to PC.
-6. Swap hands via the slots and check each shoulder while looking forward. Repeat after a snap turn. Verify the light goes dark with its stowed item and comes back when drawn. Confirm two occupied hands prevent reloading and collecting equipment. Check both triggers together and after tracking returns.
+6. Swap hands via the slots and check each shoulder while looking forward. Repeat after a snap turn. Verify the light goes dark with its stowed item and comes back when drawn. Confirm two occupied hands allow reloading and prevent collecting extra equipment. Check both triggers together and after tracking returns.
 7. Compare the same floor item with the beam on, off and behind cover. Confirm there is no supply alert or proximity prompt.
+8. Drain the light, then recharge with short shakes in each hand and while clipped. Check that normal walking and head turns leave the charge alone. Repeat with Reduced flashes.
+9. Check flare placement on the ceiling and a raised wall, then watch the wall lower during a shift.

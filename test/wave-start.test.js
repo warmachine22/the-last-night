@@ -3,7 +3,7 @@ import test from 'node:test';
 import { ARENA_SIZES } from '../src/difficulty.js';
 import { nightTime, pressure } from '../src/night.js';
 import { debuts, gateLimit, paceAt, START_WAVES } from '../src/progression.js';
-import { createRun, GUNS, inventorySnapshot, MAX_LENS_UPGRADES, STEP, stepRun, waveProfile } from '../src/simulation.js';
+import { createRun, GUNS, inventorySnapshot, STEP, stepRun, waveProfile } from '../src/simulation.js';
 import { recordRun } from '../src/records.js';
 
 test('each test wave starts with full gear, a clear floor and the matching threat level', () => {
@@ -22,7 +22,7 @@ test('each test wave starts with full gear, a clear floor and the matching threa
     assert.equal(p.armor, 1);
     assert.equal(p.reserve, 300);
     assert.equal(p.flares, 36);
-    assert.equal(p.upgrades.light, MAX_LENS_UPGRADES);
+    assert.equal(p.upgrades.battery, 2);
     for (const [id, gun] of Object.entries(GUNS)) assert.equal(p.magazines[id], gun.capacities[0]);
     assert.ok(nightTime(run) > previous);
     previous = nightTime(run);
@@ -53,12 +53,11 @@ test('each test wave starts with full gear, a clear floor and the matching threa
   }
 });
 
-test('wave tests preserve brighter presets and never grant equipment for invalid or normal starts', () => {
+test('wave tests ignore outdated flashlight presets and never grant equipment for invalid or normal starts', () => {
   for (const startingLight of [0, 1, 2, 3, 4, 5]) {
     const testRun = createRun('light', { startingLight, startingWave: 5 });
-    assert.equal(testRun.startingLight, Math.max(3, startingLight));
-    assert.equal(testRun.player.upgrades.light, testRun.startingLight);
-    assert.equal(createRun('normal', { startingLight }).startingLight, startingLight);
+    assert.equal(testRun.player.upgrades.battery, 2);
+    assert.equal(createRun('normal', { startingLight }).player.upgrades.battery, 0);
   }
   for (const startingWave of [undefined, null, 1, '40', -5, 0, 3, 5.5, 45, Infinity]) {
     const run = createRun('fallback', { startingWave });
@@ -67,7 +66,7 @@ test('wave tests preserve brighter presets and never grant equipment for invalid
     assert.equal(nightTime(run), 0);
     assert.equal(run.arenaShift.version, 0);
     assert.equal(run.player.armor, 0);
-    assert.equal(run.player.upgrades.light, 0);
+    assert.equal(run.player.upgrades.battery, 0);
     assert.deepEqual(run.player.magazines, { pistol: 12, flaregun: 1 });
   }
 });
@@ -96,7 +95,7 @@ test('wave 40 reaches late pressure, with fresh digging and shift clocks and no 
     for (const e of stepRun(run)) {
       if (e.type === 'dig') dig ??= run.time;
       if (e.type === 'earthShift') shift ??= run.time;
-      if (e.type === 'supply') assert.notEqual(e.kind, 'light');
+      if (e.type === 'supply') assert.notEqual(e.kind, 'battery');
     }
     max = Math.max(max, run.roster.length);
   }

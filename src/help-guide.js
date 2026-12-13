@@ -40,7 +40,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Stay oriented',
-      '<p>Choose your starting flashlight in Settings. Level 1 gives you only a few feet of light. Listen for footsteps. Collect lenses from the floor to extend your beam up to level 4. Test levels 5 and 6 give longer reach, disable optics drops and keep test runs out of Records. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>Use short, repeated shakes of the controller carrying your flashlight, even when it is clipped to a held item. Press X to switch power or B to clip and unclip. On PC tap Q repeatedly to charge and F for power. On touch screens tap Shake. The light flickers when charge runs low. Battery cells add a little runtime. Flares stick to walls and ceilings. Look for red flare packs on the floor.</p>',
     ),
   ].join('');
 }
