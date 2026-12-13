@@ -21,6 +21,7 @@ test('room effects respect the opening and ordinary infected remain in the mix',
 
 test('even instant clears respect solo debuts, unpredictable quiet and the independent shift clock', () => {
   const run = createRun('dread');
+  run.ground.next = Infinity; // Isolate the gate schedule with a stationary observer.
   const seen = new Set(), patterns = new Set();
   let rest, returns = 0;
   for (let i = 0; i < 960 / STEP; i++) {

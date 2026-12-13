@@ -163,14 +163,15 @@ export function createViewerStage(art) {
   function resize(rect, specimen, action, zoom) {
     const { width, height, x, y } = rect;
     const falling = action.startsWith('Fall');
+    const emerging = action === 'Emerge';
     const low = specimen.appearance === 'shrieker-scuttler' && action !== 'Attack' && !falling;
     const h = specimen.stats.height * (low ? .72 : 1);
-    const close = zoom && !falling;
+    const close = zoom && !falling && !emerging;
     const distance = 4.1;
-    const span = Math.max(close ? h * .67 : h * (height < 455 ? 1.49 : 1.35),
+    const span = Math.max(emerging ? (zoom ? 1.58 : 2.15) : close ? h * .67 : h * (height < 455 ? 1.49 : 1.35),
       (falling ? (zoom ? 3.1 : 4.05) : close ? 1 : 1.8) * height / width);
-    camera.position.set(0, falling ? 2.4 : close ? h * .87 : h * .76, distance);
-    camera.lookAt(0, falling ? .68 : close ? h * .74 : h * .46, 0);
+    camera.position.set(0, emerging ? 2.2 : falling ? 2.4 : close ? h * .87 : h * .76, distance);
+    camera.lookAt(0, emerging ? .56 : falling ? .68 : close ? h * .74 : h * .46, 0);
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance)));
     camera.setViewOffset(width, height, -x, -y, innerWidth, innerHeight);
     camera.updateProjectionMatrix();

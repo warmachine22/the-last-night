@@ -59,3 +59,15 @@ test('when a walk is selected its cadence is independent of hit reactions', () =
       [[walk, actor.gait / (2 * Math.PI), 1]]);
   }
 });
+
+test('the Buried preview loops and the first hand breaks through before the face', () => {
+  const listener = specimens.find(s => s.appearance === 'shambler');
+  function heightAt(time,name) {
+    const actor = previewEnemy(listener, 'Emerge', time);
+    const { rig, joints } = solvedEnemyPose(actor, listener.stats.windup);
+    return joints[rig.bones.indexOf(name)].matrix.elements[13];
+  }
+  assert.ok(heightAt(1,'FingersL') > 0 && heightAt(1,'Head') < 0);
+  assert.ok(heightAt(10,'Head') > 0 && heightAt(24.9,'Head') > .8);
+  assert.ok(heightAt(26,'Head') < 0 && heightAt(27,'Head') < 0);
+});

@@ -1,3 +1,4 @@
+import { DIG_TIME } from './encounters.js';
 import { ramp } from './kinematics.js';
 import { CAST } from './night.js';
 import { GAITS, SPRINTS, WALKS } from './gaits.js';
@@ -32,6 +33,7 @@ export const specimens = Object.entries(CAST).map(([appearance, name]) => {
   const kind = appearance.split('-')[0];
   const walks = WALKS[appearance];
   const clips = walks.map((id) => [id, (id === 'Creep' ? 'Sneak · ' : 'Walk · ') + id]);
+  if (appearance === 'shambler') clips.push(['Emerge', 'The Buried · Emerge']);
   if (kind === 'shrieker') {
     const sprint = SPRINTS[appearance];
     clips.push(['Burst', 'Full burst · ' + sprint], [sprint, 'Run · ' + sprint]);
@@ -54,6 +56,7 @@ export function previewDuration({ kind, appearance, walks, stats }, action) {
   if (walks.includes(action)) return GAITS[action].stride / (stats.chaseSpeed * GAITS[action].speed);
   if (action === SPRINTS[appearance]) return GAITS[action].stride / sprintSpeed;
   if (action === 'Attack' || action === 'Ambush') return stats.windup / attackContact(kind) + 0.45;
+  if (action === 'Emerge') return DIG_TIME + 1.25;
   if (action === 'Burst') return burstLength;
   if (action === 'Stumble') return stumbleDuration(kind) + 0.85;
   if (action === 'Start') return 1.85;
@@ -73,6 +76,13 @@ export function previewEnemy(specimen, action, time) {
   const e = { kind, appearance, walk, poseTime: time, gait: (time * Math.PI * 2 * stride) / style.stride, stride };
   if (walks.includes(action)) return e;
   const clock = time % previewDuration(specimen, action);
+  if (action === 'Emerge') {
+    // The preview adds a short retreat so repeated viewings loop smoothly.
+    e.emerging = Math.min(1, clock / DIG_TIME);
+    e.retreat = ramp(clock, DIG_TIME, DIG_TIME + 1.25);
+    e.gait = 0;
+    return e;
+  }
   if (action === SPRINTS[appearance]) {
     // Let a tester isolate the running cycle without the wind-up and stop.
     e.burstStart = -1;

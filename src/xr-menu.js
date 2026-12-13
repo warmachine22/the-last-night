@@ -1,7 +1,7 @@
 import { ARENA_SIZES } from './difficulty.js';
 import { drawFieldMapAndInventory } from './map-ui.js';
 import { formatTime } from './records.js';
-import { OPTICS } from './simulation.js';
+import { lightName, OPTICS } from './simulation.js';
 
 // Canvas pixels are also the pointer hit coordinates. All pages use the same
 // physical panel, including when a setting changes or a submenu opens.
@@ -28,9 +28,9 @@ export function menuLayout(page, state) {
   const note = text => label(text, 44, 553, 24, muted);
   const level = s.startingLight, lens = OPTICS[level];
   const lightChoices = y => {
-    label('Starting light', 44, y + 16, 26);
-    label(lens.wide + ' m wide  /  ' + lens.focus + ' m focus', 44, y + 48, 21, muted, 288);
-    OPTICS.forEach((_, i) => button('light:' + i, 'Level ' + i, 346 + i * 161, y, 151, 65, level === i ? 'selected' : ''));
+    label(lens.testDecay ? 'Test only · Unranked' : 'Starting light', 44, y + 16, 25, lens.testDecay ? red : paper, 260);
+    label(lens.wide + ' m wide  /  ' + lens.focus + ' m focus', 44, y + 48, 20, muted, 258);
+    OPTICS.forEach((_, i) => button('light:' + i, lightName(i), 316 + i * 112, y, 104, 65, level === i ? 'selected' : ''));
   };
   const stats = () => label(formatTime(run.time) + '   /   Wave ' + run.wave.number + '   /   ' +
     run.player.kills + ' kills   /   ' + run.rules.name, 44, 155, 28, mint);
@@ -39,8 +39,8 @@ export function menuLayout(page, state) {
       label('BLACKWATER   /   STANDING VR', 48, 64, 25, red, 600, 'bold monospace');
       label(versionLabel, 830, 64, 27, paper, 155, 'bold monospace');
       label('THE LAST NIGHT', 44, 157, 86, paper, 690, 'Anton, sans-serif');
-      label(ARENA_SIZES[s.arenaSize].name + '    /    Flashlight L' + level, 48, 245, 29);
-      label('The walls shift every 30 seconds.', 48, 290, 26, muted);
+      label(ARENA_SIZES[s.arenaSize].name + '    /    Flashlight ' + lightName(level), 48, 245, 29);
+      label('Search walls for switches. Hear digging? Move away.', 48, 290, 26, muted);
       button('start', tracked ? 'Start run' : 'Connect both controllers', 44, 339, 490, 81, tracked ? 'primary' : 'disabled');
       button('exit', 'Exit VR', 550, 339, 250, 81);
       button('settings', 'Settings', 44, 435, 370, 76);
@@ -54,7 +54,7 @@ export function menuLayout(page, state) {
       lightChoices(99);
       label('Arena size', 44, 209, 26);
       Object.entries(ARENA_SIZES).forEach(([key, size], i) =>
-        button('size:' + key, size.diameter + ' m', 346 + i * 161, 176, 151, 65, s.arenaSize === key ? 'selected' : ''));
+        button('size:' + key, size.diameter + ' m', 346 + i * 129, 176, 119, 65, s.arenaSize === key ? 'selected' : ''));
       for (const [i, [key, text]] of switches.entries()) {
         button('toggle:' + key, text, 44 + (i % 2) * 476, 263 + Math.floor(i / 2) * 76,
           460, 65, s[key] ? 'on' : 'off');
@@ -98,7 +98,7 @@ export function menuLayout(page, state) {
       title('Night over');
       label(deathMessage, 44, 111, 26, muted);
       stats();
-      label('Started at L' + run.startingLight + '   /   ' + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
+      label('Started at ' + lightName(run.startingLight) + '   /   ' + resultRank + 'Seed ' + run.seed, 44, 200, 23, muted);
       lightChoices(249);
       pair(351, ['start', tracked ? 'New run' : 'Connect both controllers', tracked ? 'primary' : 'disabled'],
         ['rematch', 'Same seed', tracked ? '' : 'disabled']);
@@ -173,7 +173,7 @@ export function paintMenu(ctx, layout, state, cover, hovered) {
     ctx.lineWidth = hot ? 4 : 2;
     ctx.stroke();
     ctx.fillStyle = style === 'disabled' ? '#90999c' : style === 'danger' ? red : paper;
-    ctx.font = 'bold ' + (w < 110 ? 40 : w < 200 ? 26 : 29) + 'px sans-serif';
+    ctx.font = 'bold ' + (id.startsWith('light:') ? 23 : w < 110 ? 40 : w < 200 ? 26 : 29) + 'px sans-serif';
     ctx.textAlign = toggle ? 'left' : 'center';
     ctx.fillText(text, toggle ? x + 22 : x + w / 2, y + h / 2 + 1, w - (toggle ? 125 : 22));
     if (toggle) {

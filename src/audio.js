@@ -122,6 +122,22 @@ export function createAudio() {
   }
 
   function makeSounds() {
+    // Two knocks from below, a loose granular scrape, then a shower of grit.
+    procedural('dig', .77, (t, n, low) => {
+      const knocks = Math.exp(-t*19) + .72*Math.exp(-Math.abs(t-.185)*29);
+      const stone = Math.sin(2*Math.PI*(105-38*t)*t) + .36*Math.sin(2*Math.PI*256*t);
+      const scrape = Math.sin(Math.PI * Math.min(1, t/.69))**2;
+      const teeth = (.27 + .73*Math.sin(64*t + 39*t*t)**6);
+      return (.38*stone + .3*low)*knocks + (.22*n + 1.05*low)*teeth*scrape;
+    });
+    procedural('breaker', .36, (t, n, low) => {
+      const strike = Math.exp(-t*39) + .65*Math.exp(-Math.abs(t-.096)*48);
+      return (low + n*.49 + .32*Math.sin(2*Math.PI*344*t))*strike;
+    });
+    procedural('ballast', .86, (t, n, low) => {
+      const hum = Math.sin(2*Math.PI*120*t) + .45*Math.sin(2*Math.PI*360*t);
+      return (.22*hum + .23*low + .035*n) * (.72+.24*Math.sin(37*t)) * Math.min(1,t*50,(.86-t)*50);
+    });
     procedural('gravel', .26, (t, n, low) => (.55*n + .45*low) * Math.exp(-t * 14)
       * Math.min(1, t * 120) * (.64 + .36*Math.sin(2*Math.PI*38*t)**2));
     procedural('creak', .81, (t, n, low) => (Math.sin(2*Math.PI*(76 + 19*t)*t)*.23 + low*.77)
@@ -172,7 +188,7 @@ export function createAudio() {
     procedural('waveClear', .42, (t) => (Math.sin(2 * Math.PI * 330 * t) + .6 * Math.sin(2 * Math.PI * 495 * t)) * Math.exp(-t * 6.5) * .35);
   }
 
-  function play(name, { bus = effects, gain = .4, speed = 1, loc } = {}) {
+  function play(name, { bus = effects, gain = .4, speed = 1, loc, reach = 34 } = {}) {
     const data = buffers.get(name);
     if (!data || !context || !bus) return;
     const player = context.createBufferSource(), adjust = context.createGain();
@@ -182,7 +198,7 @@ export function createAudio() {
     if (loc) {
       const panner = context.createPanner();
       panner.panningModel = 'HRTF'; panner.distanceModel = 'linear';
-      panner.refDistance = 1.35; panner.maxDistance = 34; panner.rolloffFactor = 1;
+      panner.refDistance = 1.35; panner.maxDistance = reach; panner.rolloffFactor = 1;
       setPosition(panner, loc);
       adjust.connect(panner);
       panner.connect(bus);
@@ -198,7 +214,7 @@ export function createAudio() {
   }
 
   function applyThreatMix(voice, distance, now) {
-    const { gain, cutoff } = threatMix(distance, voice.occluded);
+    const { gain, cutoff } = threatMix(voice.opening ? Math.min(distance, 23) : distance, voice.occluded);
     // Lift distant, occluded growls without making close attacks louder.
     const presence = voice.opening ? 1 + .65 * Math.min(1, Math.max(0, (distance - 4) / 10)) : 1;
     voice.gain.gain.setTargetAtTime(gain * voiceLevel[voice.type] * presence, now, .035);
@@ -209,7 +225,7 @@ export function createAudio() {
     const { id, kind, type } = event;
     const head = listenerPosition || { x: run.player.x, y: run.player.y + run.player.eyeHeight, z: run.player.z };
     const metres = distance3(head, event);
-    const priority = voicePriority(type, metres);
+    const priority = voicePriority(type, event.opening ? Math.min(metres, 23) : metres);
     if (priority <= 0 || paused) return;
     const own = active.get(id);
     if (own && (type === 'voice' || voiceWeight[own.type] > voiceWeight[type])) return;
@@ -305,10 +321,20 @@ export function createAudio() {
   function events(batch, run) {
     if (!context) return;
     for (const e of batch) {
-      if(e.type==='doorBurst') {
+      if (e.type === 'dig') {
+        play('dig', { bus: threats, loc: e, gain: .62 + .31*e.progress,
+          speed: (e.beat % 2 ? .88 : .77) + .33*e.progress });
+        if (e.beat % 5 === 3) play('rasp', { loc: e, gain: .43 + .38*e.progress, speed: .7 });
+      } else if (e.type === 'digEscape') {
+        play('gravel', { loc: e, gain: .54, speed: .48 });
+      } else if (e.type === 'powerOn' || e.type === 'powerOff') {
+        play('breaker', { loc: e, gain: .93, speed: e.type === 'powerOn' ? 1 : .56 });
+      } else if (e.type === 'powerBuzz') {
+        play('ballast', { loc: e, gain: .30, speed: .92 + e.charge*.08 });
+      } else if(e.type==='doorBurst') {
         for (const id of e.doors) {
           const f=run.world.arena.faces[id];
-          play('gate',{loc:{x:f.cx,y:1.9,z:f.cz},gain:e.opening ? 1.18 : .85,speed:.76+id*.055});
+          play('gate',{loc:{x:f.cx,y:1.9,z:f.cz},reach:run.arenaSize === 'vast' ? 52 : 34,gain:e.opening ? 1.18 : .85,speed:.76+id*.055});
         }
       } else if(e.type==='footfall') {
         const gain = e.opening ? .74 * Math.min(1, Math.max(0, (14 - distance3(run.player, e)) / 5)) :

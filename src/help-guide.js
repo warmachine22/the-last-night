@@ -14,6 +14,14 @@ export function renderHelpGuide(target) {
       'First contact',
       '<p>Sweep the flashlight over the floor to find your way. The first gate opens after nine seconds. Turn toward the clang, then follow the growls and scraping steps. A shot lights the path for an instant. A flare holds the light for longer. For the first few minutes, infected enter one at a time. Listen for the optics chime just after the walls shift.</p>',
     ),
+    section(
+      'Emergency lights',
+      '<p>Sweep the raised walls for an AUX LIGHT panel. Get close and point either controller at it, then squeeze the trigger. On PC, center it and click or press E. Four bars show the charge. Each light lasts only a few seconds. The next shift cuts the power and moves the switches.</p>',
+    ),
+    section(
+      'The Buried',
+      '<p>Stay in a small area for 15 seconds and you’ll hear digging. Shine your light at the floor to see what’s coming. You have 25 seconds to escape the area. Circling in place, armor and room shifts won’t save you. In VR, use the left stick to move away and stay within your play space.</p>',
+    ),
     section('The shifts', list(ROOMS.map((r) => [r.name, r.hint]))),
     section(
       'The infected',
@@ -32,7 +40,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Stay oriented',
-      '<p>Choose your starting flashlight in Settings. Level 0 gives you only a few feet of light. Listen for footsteps and the supply chime. Better lenses appear as you survive longer. Walk over blue flashlight icons to extend your beam up to level 3. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
+      '<p>Choose your starting flashlight in Settings. Level 1 gives you only a few feet of light. Listen for footsteps and the supply chime. Better lenses appear as you survive longer. Walk over blue flashlight icons to extend your beam up to level 4. Test levels 5 and 6 give longer reach, disable optics drops and keep test runs out of Records. Blue bars on your wrist show your optics level. Focus for more reach. Flares light up a small area. Open the Survival Kit to pause and check your inventory.</p>',
     ),
   ].join('');
 }

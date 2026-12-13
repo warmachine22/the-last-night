@@ -509,3 +509,38 @@ export function collapsePose(body, kind, direction, t) {
     }
   }
 }
+
+// The Buried climbs through the floor in uneven pulls. One hand breaks
+// through first, then the other plants while the neck and shoulders turn.
+export function emergePose(body, progress) {
+  const t = progress * 25; // Keys below are authored in seconds on the 25 s clip.
+  const struggle = Math.sin(2.9*t + .45*Math.sin(1.3*t));
+  const lift = curve(t, 0,-1.32, .68,-.884, 1.2,-.91, 2.8,-.793, 4.5,-.62,
+    5.8,-.49, 7.1,-.52, 8.3,-.38, 11,-.32, 12.8,-.33, 14.3,-.17, 17,-.09,
+    18,-.14, 19.6,.01, 22,.12, 23.9,.07, 24.7,.42, 25,.4);
+  const pull = pulse(t, 4, 6, 8) + pulse(t, 11, 14, 16) + pulse(t, 18, 19.5, 21);
+  const grab = ramp(t, 23.7, 24.88);
+  const lean = .46 + .21*pull + .065*struggle - .24*grab;
+  body.torso({
+    x: .042*struggle, y: lift + .014*struggle, z: -.15 + .14*grab,
+    pelvis: .14, lean, waist: lean*.6, twist: .24*struggle, roll: -.13*struggle,
+    nod: .18 - .84*ramp(t, 4, 7) + .28*pull + .09*Math.sin(t*2.1),
+    gaze: .1*Math.sin(t*1.7), tilt: -.18 + .12*struggle,
+    jaw: .2 + .15*Math.sin(t*3.3) + .22*grab,
+  });
+  for (const side of [-1, 1]) {
+    const delay = side < 0 ? 0 : 2.35;
+    const first = ramp(t, delay, .58 + delay) * (1 - ramp(t, 2.7 + delay, 7.5 + delay));
+    const claw = .5 + .5*side*struggle;
+    const stretch = claw * ramp(t, 5, 9);
+    const brace = .48*pulse(t, 5.9, 10.8, 19)*(1-.64*claw);
+    const reach = 1.3 + 1.37*first - .78*ramp(t, 6, 11) + stretch*.89 + brace;
+    body.arm(side, {
+      reach: reach*(1-grab) + 1.91*grab, bend: .3 + .57*(1-claw)*(1-grab),
+      spread: .25 + .28*claw - .18*grab, cross: .06 + .16*claw,
+      push: .21*stretch + .32*grab, shrug: .12*first, wrist: .39 - .24*stretch,
+      curl: .17 + .72*(1-claw) + .17*grab,
+    });
+    body.plant(side, { x: side*.17, y: lift-.71, z: -.46 + .13*side });
+  }
+}

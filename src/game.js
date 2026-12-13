@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
-  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
+  beamSettings, BUILD, createRun, GUNS, inspectFlashlights, LOOT, lightName, MAX_LENS_UPGRADES, OPTICS, resolvePlayerBeam, STEP, stepRun, traceAim,
 } from './simulation.js';
 import { createPresentation, loadArt } from './presentation.js';
+import { groundWarning } from './encounters.js';
 import { clamp } from './world.js';
 import { createAudio } from './audio.js';
 import { drawSlots, mouseLook, screenAim, slotForKey, SCREEN_HEIGHT } from './desktop.js';
@@ -225,8 +226,9 @@ function showHome() {
 
 function resultScore() {
   const outcome = recordRun(run, runId, settings.initials);
-  resultRank = outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
-  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · Starting light L${run.startingLight} · `;
+  $('result-initials').parentElement.hidden = !!outcome.testing;
+  resultRank = outcome.testing ? 'Unranked test · ' : outcome.saved && outcome.place ? 'Local rank ' + outcome.place + ' · ' : '';
+  const modeTag = `Wave ${run.wave.number} · ${run.arenaShift.version} shifts · Starting light ${run.startingLight + 1} · `;
   const resultNote = modeTag + run.rules.name + ' · ' + resultRank + 'Seed ' + run.seed;
   text('result-storage', resultNote);
 }
@@ -236,7 +238,7 @@ function inspectDeath() {
   deathAt = performance.now();
   const { kind, yaw: angle } = run.death;
   const bearing = Math.abs(angle) < 0.60 ? 'ahead' : Math.abs(angle) > 2.35 ? 'behind you' : angle < 0 ? 'on your left' : 'on your right';
-  deathMessage = 'The ' + (run.death.name || kind) + ' caught you ' + (bearing === 'ahead' ? 'from ahead' : bearing) + '.';
+  deathMessage = kind === 'buried' ? 'The Buried pulled you under. Move away when you hear digging.' : 'The ' + (run.death.name || kind) + ' caught you ' + (bearing === 'ahead' ? 'from ahead' : bearing) + '.';
   fillResults('Night over', deathMessage);
   $('result-initials').value = settings.initials;
   resultScore();
@@ -303,7 +305,7 @@ function showScores() {
   const body = table.createTBody();
   for (const [i, row] of items.entries()) {
     const tr = body.insertRow();
-    for (const part of [i + 1, row.initials, row.startingLight ?? 0, row.wave ?? '—', formatTime(row.time), row.kills]) {
+    for (const part of [i + 1, row.initials, (row.startingLight ?? 0) + 1, row.wave ?? '—', formatTime(row.time), row.kills]) {
       tr.insertCell().textContent = part;
     }
   }
@@ -345,7 +347,8 @@ const lightLevels = OPTICS.map((_, level) => {
   field.value = level;
   field.addEventListener('change', () => setStartingLight(level));
   const title = document.createElement('span');
-  title.textContent = 'Level ' + level;
+  title.textContent = lightName(level);
+  if (level > MAX_LENS_UPGRADES) label.className = 'test-optics';
   label.append(field, title);
   $('light-levels').append(label);
   return field;
@@ -357,10 +360,10 @@ function showStartingLight() {
   lightLevels[level].checked = true;
   text('light-wide', 'Wide ' + lightDistance(lens.wide));
   text('light-focused', 'Focused ' + lightDistance(lens.focus));
-  const left = OPTICS.length - 1 - level;
-  const detail = left ? left + ' more upgrade' + (left === 1 ? '' : 's') + ' available' : 'Maximum reach';
-  text('light-hint', (level === 0 ? 'Default start' : 'New runs') + ' · ' + detail);
-  text('next-light-value', 'Level ' + level + ' · ' + lens.wide + ' m wide ↻');
+  const left = Math.max(0, MAX_LENS_UPGRADES - level);
+  const detail = left ? left + ' more upgrade' + (left === 1 ? '' : 's') + ' available' : 'Maximum normal reach';
+  text('light-hint', lens.testDecay ? 'Test only · No optics drops or ranked score' : (level === 0 ? 'Default start' : 'New runs') + ' · ' + detail);
+  text('next-light-value', lightName(level) + ' · ' + lens.wide + ' m wide ↻');
 }
 
 function setStartingLight(level) {
@@ -718,7 +721,8 @@ function handleEvent(batch) {
   audio.events(batch, run);
   presentation.events(batch);
   for (const event of batch) {
-    if (event.type === 'dry') {
+    if (event.type === 'digEscape') setNotice('The digging stopped', 1.5);
+    else if (event.type === 'dry') {
       setNotice(event.reason, 1.4);
       xr.haptic('dry', settings);
     } else if (event.type === 'pickup') setNotice(event.message, 3.0);
@@ -754,6 +758,12 @@ function perfReport() {
     + '% missed · active ' + perfSample.active;
 }
 
+function panelPrompt(control) {
+  const c = run.panelTarget;
+  if (c.start == null) return control + '  ·  Emergency light';
+  return c.remaining > 0 ? 'Power  ·  ' + Math.ceil(100 * c.remaining) + '%' : 'Battery depleted';
+}
+
 function updateHUD(force = false) {
   if (!force && run.time < hudAt) return;
   hudAt = run.time + 0.07;
@@ -772,15 +782,16 @@ function updateHUD(force = false) {
   $('charge').style.transform = 'scaleX(' + (run.arenaShift.nextAt-run.time)/30 + ')';
   text('armor', '◆'.repeat(p.armor) + '◇'.repeat(Math.max(0, 1 - p.armor)));
   $('armor').setAttribute('aria-label', p.armor + ' armor charges');
-  text('notice', run.time < noticeUntil ? notice : perfReport());
-  $('offer').hidden = !run.offer;
-  if (run.offer) {
+  text('notice', groundWarning(run) || (run.time < noticeUntil ? notice : perfReport()));
+  $('offer').hidden = !run.offer && !run.panelTarget;
+  if (run.panelTarget) text('offer', panelPrompt(touch ? 'TAP USE' : 'CLICK / E'));
+  else if (run.offer) {
     text('offer', (touch ? 'EQUIP' : 'E TO EQUIP') + ' · ' + LOOT[run.offer.kind].name);
   }
   const reload = p.reload;
   $('reload-meter').hidden = !reload;
   $('touch-cycle').disabled = Object.keys(p.magazines).length < 2;
-  if (touch) text('touch-interact', 'Equip');
+  if (touch) text('touch-interact', run.panelTarget ? 'Use' : 'Equip');
   if (reload) $('reload-progress').style.transform = 'scaleX(' + (1 - reload.left / reload.duration) + ')';
 }
 
@@ -800,8 +811,8 @@ function xrUI(sample, trackedView) {
   }
   if (phase === 'playing') {
     xr.hidePanel();
-    const target = run.offer && 'GRIP  ·  ' + LOOT[run.offer.kind].name;
-    xr.drawPrompt(target || (run.time < noticeUntil ? notice : perfReport()), trackedView.view);
+    const target = run.panelTarget ? panelPrompt('TRIGGER') : run.offer && 'GRIP  ·  ' + LOOT[run.offer.kind].name;
+    xr.drawPrompt(groundWarning(run, true) || target || (run.time < noticeUntil ? notice : perfReport()), trackedView.view);
     return;
   }
   xr.drawPrompt('', trackedView.view);
@@ -910,7 +921,7 @@ function simulate(t, sample, stereo) {
   while (accumulator + 1e-9 >= STEP && phase === 'playing') {
     accumulator -= STEP;
     const state = stereo ? {
-      yaw: sample?.yaw, eyeHeight: sample?.eyeHeight,
+      yaw: sample?.yaw, eyeHeight: sample?.eyeHeight, panelRays: sample?.panelRays,
       fireHeld: sample?.fireHeld, moveX: sample?.moveX, moveZ: sample?.moveZ, walk: sample?.walk,
     } : desktopInput();
     handling.advance(STEP);
@@ -951,7 +962,7 @@ function frame(now, xrFrame) {
   const stereo = !!xrFrame && !!xr.active;
   if (phase==='menu' && !stereo) return;
   const previous = phase;
-  const sample = stereo ? xr.sample(xrFrame, run.player, settings, phase) : null;
+  const sample = stereo ? xr.sample(xrFrame, run.player, settings, phase, run) : null;
 
   if (stereo) {
     if (sample) {
@@ -967,6 +978,7 @@ function frame(now, xrFrame) {
         if (sample.pause) pause();
         else if (!sample.weaponTracked && sample.missingFor > 0.5) pause('Weapon controller tracking was lost.');
         else {
+          if (sample.panelClick) queued.panelClick = sample.panelClick;
           for (const key of ['reload', 'cycleWeapon', 'fire', 'toggleLight', 'toggleBeam', 'interact']) {
             if (sample[key]) queued[key] = true;
           }

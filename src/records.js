@@ -1,4 +1,4 @@
-import { BUILD, startingLightLevel } from './simulation.js';
+import { BUILD, MAX_LENS_UPGRADES, startingLightLevel } from './simulation.js';
 import { gunAngle } from './held-tools.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 
@@ -117,6 +117,7 @@ function compare(a, b) {
 }
 
 export function recordRun(run, id, label) {
+  if (run.startingLight > MAX_LENS_UPGRADES) return { testing: true, saved: false, place: 0 };
   const bucket = bucketKey(run.arenaSize);
   const entry = {
     id,

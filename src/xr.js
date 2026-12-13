@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { MAX_LENS_UPGRADES } from './simulation.js';
+import { pointedSwitch } from './encounters.js';
 import { formatTime } from './records.js';
 import { WIDTH, HEIGHT, menuHit, menuLayout, paintMenu } from './xr-menu.js';
 
@@ -139,9 +141,15 @@ export function createXR(renderer, scene, rig) {
     dial.fillStyle = p.armor ? '#96e3ff' : '#483d3a';
     dial.fillRect(352, 28, 13, 32);
     // Three blue segments below the countdown show collected optics.
-    for (let i=0; i<3; i++) {
-      dial.fillStyle = i<p.upgrades.light ? '#a8d5ff' : '#2c373e';
-      dial.fillRect(195+i*57,128,51,7);
+    if (p.upgrades.light > MAX_LENS_UPGRADES) {
+      dial.fillStyle = '#ffc36b';
+      dial.font = 'bold 18px monospace';
+      dial.fillText('TEST ' + (p.upgrades.light + 1), 195, 138);
+    } else {
+      for (let i=0; i<MAX_LENS_UPGRADES; i++) {
+        dial.fillStyle = i<p.upgrades.light ? '#a8d5ff' : '#2c373e';
+        dial.fillRect(195+i*57,128,51,7);
+      }
     }
     dialTexture.needsUpdate = true;
   }
@@ -198,7 +206,7 @@ export function createXR(renderer, scene, rig) {
     return { grip: poseOf(grip), aim: aim && poseOf(aim), gamepad: source.gamepad };
   }
 
-  function sample(frame, p, settings, phase) {
+  function sample(frame, p, settings, phase, run) {
     if (!frame || !active) return null;
     const reference = renderer.xr.getReferenceSpace();
     const view = reference && frame.getViewerPose(reference);
@@ -239,6 +247,31 @@ export function createXR(renderer, scene, rig) {
     const gunSource = sources[settings.leftHanded ? 'left' : 'right'];
     const handed = gunSource?.gamepad;
     const gp = questButtons(right, left, settings.leftHanded);
+    const panelRays = [];
+    let panelClick;
+    if (phase === 'playing' && run) {
+      // Use the same physical target rays as the menu, independent of
+      // handedness or calibration. Keep the held trigger until release.
+      const turn = new THREE.Quaternion().setFromAxisAngle(up, -offsetYaw);
+      for (const pointer of pointers) {
+        const source = sources[pointer.hand];
+        const pose = source?.aim || source?.grip;
+        if (!pose) continue;
+        const origin = pose.position.clone().sub(rawView.position).applyQuaternion(turn);
+        origin.x += p.x;
+        origin.y += baseHeight;
+        origin.z += p.z;
+        const aim = { origin, ray: forward.clone().applyQuaternion(pose.quaternion).applyQuaternion(turn) };
+        panelRays.push(aim);
+        if (!pointer.click || pointer.consumed) continue;
+        const hit = pointedSwitch(run, aim);
+        if (hit) {
+          pointer.consumed = true;
+          panelClick ??= hit;
+          source.gamepad?.hapticActuators?.[0]?.pulse?.(.3, 42)?.catch?.(() => {});
+        }
+      }
+    }
     if (phase === 'playing') {
       if (pointers[settings.leftHanded ? 1 : 0].consumed) gp.fire = false;
       if (pointers[settings.leftHanded ? 0 : 1].consumed) gp.toggleLight = false;
@@ -265,7 +298,7 @@ export function createXR(renderer, scene, rig) {
     const ax = axis(handed, 0), ay = axis(handed, 1);
     const angleReady = Math.max(Math.abs(ax), Math.abs(ay)) > .68 && !angleHeld;
     angleHeld = Math.max(Math.abs(ax), Math.abs(ay)) > .42;
-    current = { ...pressed, fireHeld: gp.fire, yaw, eyeHeight: baseHeight, roomX: delta.x, roomZ: delta.z,
+    current = { ...pressed, panelRays, panelClick, fireHeld: gp.fire, yaw, eyeHeight: baseHeight, roomX: delta.x, roomZ: delta.z,
       moveX, moveZ, walk, tracked, weaponTracked, supportGrip,
       origin: rawView.position, lx, ly, rx, ry: axis(right, 1),
       tools: { weapon: toolPose(gunSource), lamp: toolPose(sources[supportHand]) },

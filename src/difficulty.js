@@ -27,6 +27,13 @@ export const ARENA_SIZES = {
     speedLimit: 1.74,
     aggroScale: 1.05,
   },
+  vast: {
+    name: 'Vast (60 m)',
+    diameter: 60,
+    cellSize: 2.5,
+    speedLimit: 1.74,
+    aggroScale: 1.05,
+  },
 };
 
 export const arenaSizeKey = value => (Object.hasOwn(ARENA_SIZES, value) ? value : 'grand');

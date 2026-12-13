@@ -228,25 +228,27 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
     }
   }
 
-  // BFS reachability check BEFORE shifting: verifies player, every living zombie,
-  // and all 6 doorway entries belong to one connected partition with zero blocked pockets.
+  // The four neighbours never change. Reuse scratch space while testing
+  // each wall formation, especially on the larger 60 m floor.
+  const neighbours = tiles.map(({r,c}) =>
+    [tileGrid[r][c+1],tileGrid[r][c-1],tileGrid[r+1]?.[c],tileGrid[r-1]?.[c]]
+      .filter(Boolean).map(t => t.id));
+  const reached = new Uint8Array(tiles.length);
+  const flood = new Uint32Array(tiles.length);
   function allZonesConnected(blockedSet, originTile, requiredTiles) {
     if (!originTile || blockedSet.has(originTile.id)) return false;
-    const seen = new Set([originTile.id]);
-    const queue = [originTile];
-    for (let head = 0; head < queue.length; head++) {
-      const cur = queue[head];
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const next = tileGrid[cur.r + dr]?.[cur.c + dc];
-        if (!next || blockedSet.has(next.id) || seen.has(next.id)) continue;
-        seen.add(next.id);
-        queue.push(next);
+    reached.fill(0);
+    flood[0] = originTile.id;
+    reached[originTile.id] = 1;
+    let tail = 1;
+    for (let head = 0; head < tail; head++) {
+      for (const id of neighbours[flood[head]]) {
+        if (reached[id] || blockedSet.has(id)) continue;
+        reached[id] = 1;
+        flood[tail++] = id;
       }
     }
-    for (const req of requiredTiles) {
-      if (req && !seen.has(req.id)) return false;
-    }
-    return true;
+    return requiredTiles.every(tile => !tile || reached[tile.id]);
   }
 
   // Picks unoccupied multi-cube formations (2, 3, or 4 consecutive blocks / L-shapes)

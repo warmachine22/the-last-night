@@ -1,3 +1,4 @@
+import { newGroundWatch, placeSwitches, stepGround, stepCircuits } from './encounters.js';
 import { ARENA_SIZES, arenaSizeKey } from './difficulty.js';
 import { GAITS, SPRINTS, WALKS } from './gaits.js';
 import { CAST, OUTFITS, ROOMS, nextRoom, pressure } from './night.js';
@@ -15,7 +16,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.7.0';
+export const BUILD = '3.8.0';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },
@@ -36,12 +37,18 @@ export const ENEMIES = {
 
 // Hard cutoffs measured from the lens, in metres. Three's distance
 // attenuation starts fading the beam before it reaches each cutoff.
+// Stored settings and records use the original zero-based upgrade count.
+// Display levels 1–4 for normal optics, with two manual test presets above.
+export const MAX_LENS_UPGRADES = 3;
 export const OPTICS = [
   { wide: 1.65, focus: 2, powerScale: .22 },
   { wide: 3.4, focus: 4.5, powerScale: .45 },
   { wide: 5.8, focus: 7.5, powerScale: .72 },
   { wide: 9, focus: 12, powerScale: 1 },
+  { wide: 18, focus: 24, powerScale: 1.55, testDecay: 1.10 },
+  { wide: 32, focus: 48, powerScale: 2.1, testDecay: .88 },
 ];
+export const lightName = index => (index > MAX_LENS_UPGRADES ? 'Test ' : 'Level ') + (index + 1);
 export function startingLightLevel(value) {
   return Number.isInteger(value) && value >= 0 && value < OPTICS.length ? value : 0;
 }
@@ -50,7 +57,7 @@ export const UPGRADES = {
   stride: { name: 'Adrenaline', cap: 2, color: '#6ce4be', description: '+6% movement speed' },
   magnet: { name: 'Scavenger', cap: 2, color: '#abbafe', description: '+0.65 m pickup radius' },
   ward: { name: 'Second wind', cap: 2, color: '#ffc49a', description: '+0.7 s protection after armor breaks' },
-  light: { name: 'Flashlight optics', icon: '☀', cap: OPTICS.length - 1, color: '#a8d5ff', description: 'A brighter beam with longer reach in both modes' },
+  light: { name: 'Flashlight optics', icon: '☀', cap: MAX_LENS_UPGRADES, color: '#a8d5ff', description: 'A brighter beam with longer reach in both modes' },
   damage: { name: 'Hot loads', icon: '▲', cap: 3, color: '#ff8b70', description: '+damage & impact stagger' },
   pierce: { name: 'Piercing rounds', icon: '»', cap: 2, color: '#ffb36c', description: '+1 target per shot' },
   reload: { name: 'Speed loader', icon: '↻', cap: 3, color: '#f1cd86', description: '15% faster reload' },
@@ -104,11 +111,12 @@ export function beamSettings(mode = 'wide', run = null) {
     range: focus ? lens.focus : lens.wide,
     angle: focus ? 0.25 : 0.49,
     powerScale: lens.powerScale,
+    ...(lens.testDecay ? { testDecay: lens.testDecay } : {}),
   };
 }
 
 const FIRST_LENS = ARENA_SHIFT_INTERVAL + 4;
-const lightLimit = time => time < 150 ? 1 : time < 330 ? 2 : 3;
+const lightLimit = time => time < 150 ? 1 : time < 330 ? 2 : MAX_LENS_UPGRADES;
 
 export function waveProfile(waveNumber = 1) {
   const w = Math.max(1, Math.floor(waveNumber));
@@ -439,6 +447,8 @@ export function createRun(seed = 'last-night', { populate = true, arenaSize = 'g
     metrics: { shots: 0, dryFire: 0, roundsPicked: 0, flaresPicked: 0, upgrades: 0, pickups: {}, damage: {} },
   };
 
+  run.ground = newGroundWatch(run.player);
+  run.switches = placeSwitches(run);
   return run;
 }
 
@@ -741,7 +751,7 @@ function takeLoot(run, confirm) {
       p.upgrades[k]++;
       run.metrics.upgrades++;
       const effect = k === 'light'
-        ? p.upgrades.light + '/' + UPGRADES.light.cap + ' · ' + beamSettings('wide', run).range + ' m wide'
+        ? lightName(p.upgrades.light) + ' · ' + beamSettings('wide', run).range + ' m wide'
         : k === 'capacity'
         ? magazineCapacity(p) + (p.weapon === 'shotgun' ? ' shells' : ' rounds')
         : UPGRADES[k].description;
@@ -822,7 +832,7 @@ function voiceCadence(run, enemy, gap) {
   }
   if (gap > 12.65) enemy.voiceBand = 2;
   else if (gap > 5.65 && enemy.voiceBand === 0) enemy.voiceBand = 1;
-  if (gap > 28 || time < enemy.lastVoice + 0.48 || time < enemy.nextVoice) return;
+  if (time < enemy.lastVoice + 0.48 || time < enemy.nextVoice) return;
   enemyVoice(run, enemy, 'voice');
   enemy.lastVoice = time;
   const variation = (enemy.voiceVariation + time * 0.53) % 1;
@@ -1042,7 +1052,7 @@ function updateEnemies(run, dt, lamps) {
   const audible = run.enemies
     .filter(e => !e.dead)
     .map(e => ({ e, id: e.id, gap: distance(e, p) }))
-    .filter(entry => entry.gap <= 28)
+    .filter(entry => entry.gap <= (entry.e.opening && run.arenaSize === 'vast' ? 35 : 28))
     .sort((a, b) => a.gap - b.gap)
     .slice(0, 4);
   const voiceAllowed = new Set(audible.map(entry => entry.id));
@@ -1173,6 +1183,8 @@ function stepArenaState(run, dt) {
     for (const e of run.enemies) {
       if (!e.dead) occupants.push({ x: e.x, z: e.z, radius: 0.55 });
     }
+    const breach = run.ground.dig;
+    if (breach) occupants.push({ x: breach.x, z: breach.z, radius: .55 });
     arenaShift.warned = false;
     const room = nextRoom(arenaShift, arenaShift.random);
     run.pacing.pattern = nextPattern(run);
@@ -1187,6 +1199,7 @@ function stepArenaState(run, dt) {
       }
     }
     arenaShift.version++;
+    run.switches = placeSwitches(run);
     arenaShift.nextAt += ARENA_SHIFT_INTERVAL;
     for (const e of run.enemies) e._path = null;
     emit(run, 'earthShift', { x: p.x, y: p.y, z: p.z, version: arenaShift.version });
@@ -1293,11 +1306,16 @@ export function stepRun(run, input = {}, dt = STEP) {
   if (run.loot.length) run.loot = run.loot.filter(l => !l.lost && (l.kind in GUNS || run.time-l.born < 105)
     && (l.kind !== 'light' || p.upgrades.light < (run.populate ? lightLimit(run.time) : UPGRADES.light.cap)));
 
-  if ((input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
+  stepGround(run);
+  if (run.status === 'dead') return run.events;
+  const usingPanel = stepCircuits(run, input);
+  if (!input.fireHeld) run.panelHeld = false;
+  if (usingPanel && input.fire) run.panelHeld = !!input.fireHeld;
+  if (!usingPanel && !run.panelHeld && (input.fire || (input.fireHeld && p.weapon === 'smg')) && !input.weaponUnavailable && input.aim) {
     shoot(run, input.aim);
   }
 
-  takeLoot(run, input.interact);
+  takeLoot(run, input.interact && !usingPanel);
 
   const head = eye(world, p, p.eyeHeight);
   run.beam = activeLight ? resolvePlayerBeam(run, input.lamp, head) : null;

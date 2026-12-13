@@ -31,19 +31,7 @@ test('Quest buttons have separate, reachable hit areas and ignore misses and dis
   assert.equal(menuHit(disconnected, 145, 455), 'settings');
 });
 
-test('each controller uses its own target ray and click edge, even after turning or changing hands', async t => {
-  const scene = new Scene(), rig = new Group();
-  scene.add(rig);
-  const pose = (x, y, z) => ({ position: new Vector3(x, y, z), orientation: new Quaternion() });
-  const head = pose(.27, 1.71, -.41);
-  head.orientation.setFromAxisAngle(new Vector3(0, 1, 0), .85);
-  const pad = (handedness, x) => ({
-    handedness, gripSpace: pose(x, 1, -.65), targetRaySpace: pose(x, 1.17, -.72),
-    gamepad: { buttons: [{ pressed: false }], axes: [] },
-  });
-  const right = pad('right', .49), left = pad('left', .02);
-  const session = Object.assign(new EventTarget(), { inputSources: [right, left] });
-  const frame = { getViewerPose: () => ({ transform: head }), getPose: transform => ({ transform }) };
+function mockXR(t, scene, rig, session) {
   const ctx = new Proxy({}, { get: () => () => {} });
   const globals = {
     document: { createElement: () => ({ getContext: () => ctx }) },
@@ -58,7 +46,23 @@ test('each controller uses its own target ray and click edge, even after turning
       else delete globalThis[key];
     });
   }
-  const xr = createXR({ xr: { setSession: async () => {}, getReferenceSpace: () => ({}) } }, scene, rig);
+  return createXR({ xr: { setSession: async () => {}, getReferenceSpace: () => ({}) } }, scene, rig);
+}
+
+test('each controller uses its own target ray and click edge, even after turning or changing hands', async t => {
+  const scene = new Scene(), rig = new Group();
+  scene.add(rig);
+  const pose = (x, y, z) => ({ position: new Vector3(x, y, z), orientation: new Quaternion() });
+  const head = pose(.27, 1.71, -.41);
+  head.orientation.setFromAxisAngle(new Vector3(0, 1, 0), .85);
+  const pad = (handedness, x) => ({
+    handedness, gripSpace: pose(x, 1, -.65), targetRaySpace: pose(x, 1.17, -.72),
+    gamepad: { buttons: [{ pressed: false }], axes: [] },
+  });
+  const right = pad('right', .49), left = pad('left', .02);
+  const session = Object.assign(new EventTarget(), { inputSources: [right, left] });
+  const frame = { getViewerPose: () => ({ transform: head }), getPose: transform => ({ transform }) };
+  const xr = mockXR(t, scene, rig, session);
   await xr.enter(() => {});
   xr.reset(-1.1);
   const settings = { ...state.settings };
@@ -78,8 +82,8 @@ test('each controller uses its own target ray and click edge, even after turning
     ray.orientation.setFromUnitVectors(new Vector3(0, 0, -1), target.sub(ray.position).normalize());
     return projectMenuRay(panel, { position: ray.position, quaternion: ray.orientation });
   };
-  const hit = point(left, 584, 134);
-  assert.ok(Math.abs(hit.x - 584) < 1e-6 && Math.abs(hit.y - 134) < 1e-6);
+  const hit = point(left, 480, 134);
+  assert.ok(Math.abs(hit.x - 480) < 1e-6 && Math.abs(hit.y - 134) < 1e-6);
   point(right, 732, 302);
   assert.equal(update(), undefined);
   right.gamepad.buttons[0].pressed = true;
@@ -102,4 +106,28 @@ test('each controller uses its own target ray and click edge, even after turning
   left.gamepad.buttons[0].pressed = true;
   assert.equal(sample('playing').fire, true);
   xr.finish();
+});
+
+test('Quest settings and replay offer the same four normal levels and two manual test presets', () => {
+  for (const page of ['settings','results']) {
+    const { buttons } = menuLayout(page,state);
+    assert.deepEqual(buttons.filter(b=>b.id.startsWith('light:')).map(b=>b.text),
+      ['Level 1','Level 2','Level 3','Level 4','Test 5','Test 6']);
+  }
+});
+
+test('the Quest watch continues updating during a test run', t => {
+  const scene = new Scene();
+  const xr = mockXR(t, scene, new Group());
+  const dial = scene.children.find(child => child.material?.map?.image.width === 384).material.map;
+  const hand = { position: new Vector3(.2, 1, -.5) };
+  const view = { position: new Vector3(0, 1.7, 0) };
+  for (const startingLight of [3, 4, 5]) {
+    const run = createRun('watch', { startingLight });
+    xr.drawWatch(run, hand, view);
+    const first = dial.version;
+    run.time += 1;
+    xr.drawWatch(run, hand, view);
+    assert.ok(dial.version > first);
+  }
 });

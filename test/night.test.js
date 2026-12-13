@@ -59,6 +59,7 @@ test('the 3-second warning and layout change run on the clock, even with no wave
 
 test('time pressure, timed salvage and reinforcements continue when a wave is stalled', () => {
   const run = createRun('overtime');
+  run.ground.next = Infinity; // Isolate the gate schedule with a stationary observer.
   run.player.protection = 1000;
   const initial = pressure(run);
   const events = play(run, 120);
@@ -188,10 +189,17 @@ test('legacy preferences migrate once, size persists, best times beat kills and 
     const prefs = loadSettings();
     assert.ok(!Object.hasOwn(prefs, 'seated'));
     assert.equal(prefs.startingLight, 0);
-    for (const bad of [-1, 4, 1.5, '2', null]) {
+    for (const bad of [-1, 6, 1.5, '2', null]) {
       saveSettings({ ...prefs, startingLight: bad });
       assert.equal(loadSettings().startingLight, 0);
       assert.equal(createRun('light', { startingLight: bad }).player.upgrades.light, 0);
+    }
+    for (const startingLight of [4,5]) {
+      saveSettings({ ...prefs, startingLight });
+      assert.equal(loadSettings().startingLight, startingLight);
+      const testRun = createRun('light test', {startingLight});
+      assert.equal(recordRun(testRun, 'test', 'TST').testing, true);
+      assert.ok(!listScores().some(row => row.id === 'test'));
     }
     saveSettings({ ...prefs, startingLight: 2 });
     assert.equal(loadSettings().startingLight, 2);

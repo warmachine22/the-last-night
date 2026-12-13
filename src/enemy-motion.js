@@ -2,7 +2,7 @@ import { angleDelta, clamp } from './world.js';
 import { ENEMY_RIGS } from './enemy-rigs.js';
 import { GAITS, stridePose, SPRINTS, WALKS } from './gaits.js';
 import { author, ramp } from './kinematics.js';
-import { attackPose, collapsePose, reactionPose } from './actions.js';
+import { emergePose, attackPose, collapsePose, reactionPose } from './actions.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
 export const HIT_SEGMENTS = [
@@ -55,6 +55,10 @@ export function attackDirection(enemy, ray) {
 }
 
 export function enemyMotion(enemy, windup) {
+  if (enemy.emerging != null) {
+    const retreat = enemy.retreat ?? 0;
+    return [['Emerge', enemy.emerging, 1 - retreat], ['Emerge', 0, retreat]];
+  }
   const { kind } = enemy;
   const t = enemy.poseTime ?? 0,
     cycle = (enemy.gait / tau) % 1;
@@ -202,6 +206,7 @@ function compile(rig) {
     }
     rig.clips[name] = { data, frames, size, additive };
   }
+  if (rig.kind === 'shambler') add('Emerge', 500, t => emergePose(body, t));
   for (const action of ['Idle', 'Start', 'TurnL', 'TurnR', 'Stumble', 'Cover', 'BurstLoad', 'Brake']) {
     add(action, 48, (t) => reactionPose(body, rig.kind, action, t), ['TurnL', 'TurnR', 'Start'].includes(action));
   }

@@ -213,3 +213,31 @@ test('late-wave speed limits preserve differences in pace and footstep timing', 
     fast.steps.map(([t]) => t),
   );
 });
+
+test('only the first four optics are earned and both testing beams suppress every lens drop', () => {
+  assert.equal(UPGRADES.light.cap, 3);
+  const maximum = createRun('bright', { startingLight: 3 });
+  let previous = beamSettings('wide',maximum).powerScale;
+  for (const [startingLight,wide,focus] of [[4,18,24],[5,32,48]]) {
+    const run = createRun('bright', { startingLight });
+    run.pacing.nextQuiet = Infinity; // Exercise both reward sources on every simulated clear.
+    assert.equal(beamSettings('wide',run).range, wide);
+    assert.equal(beamSettings('focus',run).range, focus);
+    assert.ok(beamSettings('wide',run).powerScale > previous);
+    previous = beamSettings('wide',run).powerScale;
+    for (const time of [34,151,331,1500]) {
+      run.time = time;
+      run.nextRelief = time;
+      run.arenaShift.nextAt = time+30;
+      run.wave.spawned = run.wave.total;
+      run.wave.intermission = 0;
+      const batch = stepRun(run, { lamp });
+      assert.ok(batch.some(e => e.type === 'supply' && e.kind !== 'light'));
+      assert.ok(batch.some(e => e.type === 'waveClear'));
+      assert.ok(!run.loot.some(item => item.kind === 'light'));
+      assert.equal(run.player.upgrades.light, startingLight);
+      assert.equal(run.beam.range, wide);
+      run.wave.number++;
+    }
+  }
+});

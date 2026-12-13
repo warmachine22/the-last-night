@@ -8,6 +8,7 @@ test('a lone shambler has an audible approach before the first shift, in every s
   for (const arenaSize of Object.keys(ARENA_SIZES)) {
     const run = createRun('footsteps', { arenaSize });
     run.player.protection = 60;
+    run.ground.next = Infinity; // Keep the observer at the center for the full approach.
     let gate, voice, foot, windup;
     for (let i = 0; i < 36 / STEP; i++) {
       for (const ev of stepRun(run)) {
@@ -30,6 +31,12 @@ test('a lone shambler has an audible approach before the first shift, in every s
       }
       assert.equal(run.roster.length, run.time + 1e-6 < 9 ? 0 : 1);
     }
+    // The optional 60 m room has another ten metres of approach.
+    if (arenaSize === 'vast') {
+      for (let i = 0; i < 20 / STEP && !windup; i++) {
+        for (const ev of stepRun(run)) if (ev.type === 'windup') windup = run.time;
+      }
+    }
     assert.ok(voice > gate + .85 && voice < gate + 1.2);
     assert.ok(foot < windup - 3 && voice < windup - 3);
   }
@@ -38,6 +45,7 @@ test('a lone shambler has an audible approach before the first shift, in every s
 test('a missed first lens grants a little more time, without stalling the gates', () => {
   function timings(takeLens) {
     const run = createRun('salvage');
+    run.ground.next = Infinity; // Isolate the gate schedule with a stationary observer.
     run.player.protection = 100;
     const gates = [];
     for (let i = 0; i < 75 / STEP; i++) {
@@ -66,8 +74,9 @@ test('a missed first lens grants a little more time, without stalling the gates'
 test('fast clears still get two waves of single shamblers with time to listen', () => {
   for (const seed of ['night', 'hurry', 'echo', 'shifts']) {
     const run = createRun(seed);
+    run.ground.next = Infinity; // Isolate the gate schedule with a stationary observer.
     const gates = [], cast = [];
-    while (run.wave.number < 3 && run.time < 160) {
+    while (run.status === 'playing' && run.wave.number < 3 && run.time < 160) {
       const events = stepRun(run);
       for (const event of events.filter(e => e.type === 'doorBurst')) {
         assert.equal(event.count, 1);

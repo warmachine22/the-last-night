@@ -6,6 +6,8 @@ import { ENEMIES, FLARE_MAX_ACTIVE, GUNS, isSupply, LOOT, signalFlarePower, STEP
 import { ARENA_DOOR_HEIGHT, ARENA_DOOR_WIDTH, ARENA_HEIGHT } from './arena.js';
 import { reloadMount } from './held-tools.js';
 import { burstPhase, interpolateEnemyTransform, solvedEnemyPose } from './enemy-motion.js';
+import { DIG_TIME } from './encounters.js';
+import { encounterArt } from './encounter-art.js';
 import { CAST, ceilingPower, OUTFITS } from './night.js';
 import { beamAir, beamTexture } from './night-lighting.js';
 
@@ -403,6 +405,7 @@ export function createPresentation(scene, art, layouts) {
   muzzle.castShadow = false;
 
   const muzzleBounce = new THREE.PointLight(0xffb470, 0, 11, 1.75);
+  const updateEncounters = encounterArt(scene);
   const pools = Array.from({length:2},()=>new THREE.PointLight(0x81e0ee,0,7.7,1.65));
   const fill = new THREE.PointLight(0xb6d8f5,0,3.7,1.5);
   const gatePulse = new Float32Array(6);
@@ -430,7 +433,11 @@ export function createPresentation(scene, art, layouts) {
     scene.background.copy(scene.fog.color);
     // Keep the first few metres crisp. Let distant shapes disappear into
     // the dark between lamps without washing the room in a bright haze.
-    scene.fog.far+=(room.sight*(settings.visibility?1.65:1)-scene.fog.far)*mix;
+    // Test beams need their own sight distance so normal room fog
+    // doesn't hide the extra reach. Return to room fog when switched off.
+    const sight = room.sight * (settings.visibility ? 1.65 : 1);
+    const far = beam?.testDecay ? Math.max(sight, beam.range * 1.45) : sight;
+    scene.fog.far += (far - scene.fog.far) * mix;
     // The room loses power after some clears. Leave the player's light,
     // flares, pickup markers and shift warnings alone.
     // Late processions sometimes approach under a failed lighting circuit.
@@ -442,16 +449,20 @@ export function createPresentation(scene, art, layouts) {
     ambient.color.lerp(tint,mix*.42);
     // Door warnings are independent of the overhead circuit. Only the
     // fixtures assigned to this room can cast light, even during an alarm.
+    // Reuse the two existing light slots, so switching the power on never
+    // adds another lighting pass or changes the shader program on Quest.
+    const reserved = updateEncounters(run, settings, pools);
     for (let i=0;i<6;i++) {
       gatePulse[i]=Math.max(0,gatePulse[i]-dt);
       beaconMats[i].color.lerp(gatePulse[i]>0 || warn ? red : idleTint, Math.min(1,mix*1.7));
       const rank=(circuit-i+6)%6;
-      const power = dark ? 0 : ceilingPower(run.arenaShift,run.time,rank,settings.reducedFlashes);
+      const power = dark || rank >= pools.length - reserved ? 0 : ceilingPower(run.arenaShift,run.time,rank,settings.reducedFlashes);
       lightMats[i].color.copy(tint).multiplyScalar(power*.72);
       glowMats[i].color.copy(tint);
       glowMats[i].opacity=power*.27;
-      if (rank<pools.length) {
-        const light=pools[rank];
+      if (rank < pools.length - reserved) {
+        const light = pools[rank + reserved];
+        light.distance = 7.7;
         light.position.copy(lamps[i]);
         light.color.copy(tint);
         light.intensity=power*(settings.visibility ? 19 : 12);
@@ -821,13 +832,25 @@ export function createPresentation(scene, art, layouts) {
     pool[v.model].push(v);
   }
 
+  // This actor belongs to the floor. It has no gate, AI slot or wave count.
+  const buried = { id: -1, kind: 'shambler', appearance: 'shambler', outfit: 3, gait: 0 };
   function updateEnemies(run, dt, aimedIds, aims, alpha = 1, frozen) {
     tick++;
     let casterSet=false;
     const desired = new Set();
     const corpses = run.corpses.filter(e => run.time - e.diedAt < 8).slice(-8);
-    for (const e of [...run.enemies, ...corpses]) {
-      if (distance(e, run.player) > 32) continue;
+    const actors = [...run.enemies, ...corpses];
+    const dig = run.ground.dig;
+    if (dig) {
+      const time = dig.escaped ?? run.time;
+      const age = time - dig.start;
+      const drop = clamp((run.time-time)/.8, 0, 1);
+      Object.assign(buried, { x: dig.x, z: dig.z, yaw: dig.yaw, y: -1.94*drop*drop,
+        poseTime: age, emerging: Math.min(1, age / DIG_TIME) });
+      actors.push(buried);
+    }
+    for (const e of actors) {
+      if (distance(e, run.player) > Math.max(32, run.beam?.range ?? 0)) continue;
       desired.add(e.id);
       let v = enemyMeshes.get(e.id);
       if (!v) { v = borrowEnemy(e.kind, e.appearance ?? e.kind); enemyMeshes.set(e.id, v); }
@@ -839,7 +862,7 @@ export function createPresentation(scene, art, layouts) {
       const [near,far] = art[v.model].wardrobe[e.outfit ?? 0];
       if (d > cutoff + 1) v.mesh.geometry = far;
       else if (d < cutoff || !v.poseSignature) v.mesh.geometry = near;
-      v.shadow.visible = d < 14;
+      v.shadow.visible = d < 14 && e !== buried;
       const fallen = dead ? clamp((run.time-e.diedAt)/.86,0,1) : 0;
       v.shadow.scale.setScalar(1+.62*fallen);
       const caster = quality > 1 && !dead && d < 7 && !casterSet && lamp.intensity > 0 &&
@@ -1113,6 +1136,7 @@ export function createPresentation(scene, art, layouts) {
     light.target.position.set(ox + rx, oy + ry, oz + rz);
     light.angle = beam.angle;
     light.distance = beam.range;
+    light.decay = beam.testDecay ?? 1.36;
     light.intensity = (focus ? 73 : 40) * power * scale;
     const moved = !lastLamp.active || lastLamp.mode !== beam.mode || shadowDirty
       || Math.abs(ox - lastLamp.ox) + Math.abs(oy - lastLamp.oy) + Math.abs(oz - lastLamp.oz) > 0.015

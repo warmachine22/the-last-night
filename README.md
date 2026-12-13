@@ -1,6 +1,6 @@
 # The Last Night
 
-A single-player, endless survival game built for standing VR on Quest, with a mouse-and-keyboard FPS view on PC. The only game mode is Fight in Tight Space. Each run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24 and 32 m. A saved size takes precedence after the first launch of version 3.
+A single-player, endless survival game built for standing VR on Quest, with a mouse-and-keyboard FPS view on PC. The only game mode is Fight in Tight Space. Each run starts in Intake, with the 40 m arena selected by default. The other sizes are 16, 24, 32 and 60 m. Select **60 m** in Quest settings or **Vast (60 m)** on the desktop title screen to try the largest floor. A saved size takes precedence after the first launch of version 3.
 
 ## A run
 
@@ -21,18 +21,43 @@ The first gate opens nine seconds in. Use the flashlight to find the floor and l
 
 Each new variant gets a solo entrance at the next available gate. A gate can open while other infected are still in the room. The active limit ramps up gradually, and the interval between groups continues to shrink after 25 minutes.
 
-The ceiling lights are out until the first shift. Later, at most two fixtures can flicker in a room. Blackout stays dark. **Reduced flashes** replaces the flicker with dim, steady light. **Brighter night** lifts shadows without extending the flashlight itself.
+The automatic ceiling lights stay off until the first shift and during Blackout. Emergency lights have their own batteries and work in both situations. Two ceiling fixtures can light the room at a time. **Reduced flashes** smooths the flicker. **Brighter night** lifts shadows without extending the flashlight itself.
+
+### Wall switches
+
+Search raised walls with your flashlight for a yellow **AUX LIGHT** label. Get within 2.6 m, point either Quest controller and squeeze its trigger. On PC, center the panel and click or press E. On touch screens, tap Use. The lever drops and the four bars count down as a nearby light drains its battery. Each panel works once. A third activation cuts the oldest circuit. Every shift cuts power and deals new switches.
+
+| Circuit | Chance | Battery life before the next shift |
+| --- | ---: | ---: |
+| Steady | 30% | 15–20 s |
+| Unstable | 40% | 10–16 s |
+| Fading | 20% | 8–14 s |
+| Weak | 10% | 4–7 s |
+
+The 40 m room starts with 3–4 panels. The count grows to 6–8 from minute 25, subject to available wall faces. Other sizes scale the count by area.
+
+### The Buried
+
+Staying within about 2.25 m of the center of your recent path for 15 seconds triggers a digging sound. Small circles and short back-and-forth steps count. Look down to see the floor break open. You have 25 seconds from the first scrape to move at least 2.6 m from the fixed center of that patch. Listen for the digging to stop. On Quest, use the left stick and stay inside your physical play space. Armor and room shifts offer no protection. Pausing freezes the timer.
+
+The Buried is a floor hazard separate from the wave. Preview the animation under **Zombie viewer → Listener → The Buried · Emerge**.
+
+### Flashlight
 
 Choose **Settings → Starting flashlight** to set the initial optics level for new runs on this browser. For a comparison after death, change **Next run flashlight** and choose **Same seed**. On Quest, point at the level on the results panel, select it with the trigger, then choose **Same seed**. The starting level appears in Records under **Light**. Rankings still group runs by arena size.
 
-Listen for the supply chime. If you have no optics at 34 seconds, just after the first shift, a blue flashlight pickup appears nearby. Level two becomes available at 2:30 and level three at 5:30 through supplies and wave rewards. You can still start at any level in Settings. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
+Listen for the supply chime. At level 1, a blue flashlight pickup appears nearby at 34 seconds. Levels 3 and 4 become available at 2:30 and 5:30 through supplies and wave rewards. Level 4 is the maximum you can earn. The previous settings 0–3 are now called levels 1–4 and keep the same brightness.
+
+**Test 5 and Test 6** are manual starting presets. They extend beam reach, thin fog while the light is on and suppress all further optics drops. These runs stay out of local rankings. Select a normal level to resume ranked play. The three blue bars on your VR wrist display track the upgrades. On PC, the HUD shows the current beam range. The beam fades before the distances below, and fog and walls can shorten visibility further.
 
 | Optics | Wide | Focus |
 | --- | ---: | ---: |
-| 0 (default) | 1.65 m | 2 m |
-| 1 | 3.4 m | 4.5 m |
-| 2 | 5.8 m | 7.5 m |
-| 3 | 9 m | 12 m |
+| 1 (default) | 1.65 m | 2 m |
+| 2 | 3.4 m | 4.5 m |
+| 3 | 5.8 m | 7.5 m |
+| 4 | 9 m | 12 m |
+| Test 5 | 18 m | 24 m |
+| Test 6 | 32 m | 48 m |
 
 Eight infected share three families. Listen for uneven steps and dragging feet. Hush wears a blindfold and freezes briefly the first time the light catches it on approach. Scuttler runs low and weaves until it commits to a sprint.
 
@@ -107,6 +132,7 @@ The build fingerprints the assets. It serves the entry page without caching, wit
 ## Development
 
 - `src/night.js` defines the six conditions, cast and time pressure. `src/progression.js` controls encounter timing, introductions and quiet periods. `src/simulation.js` applies these rules to gates, wave clears and supplies.
+- `src/encounters.js` tracks battery life, switch placement and movement. `src/encounter-art.js` renders switch hardware and broken flooring.
 - `src/arena.js` handles wall formation, connectivity, collision and navigation. `src/presentation.js` manages rendering, lighting, animation playback and level of detail.
 - `src/enemy-rigs.js` builds the 24-joint skeleton from `scripts/bind.json`. Rebuild the characters after changing the bind hierarchy or weights.
 - `src/gaits.js` defines the step cycles. `src/actions.js` defines strikes, reactions and falls. Both use the pose solver in `src/kinematics.js`. `src/enemy-motion.js` compiles the clips at load time. The viewer and simulation use the same poses, and nearby rendered characters interpolate between simulation frames.
