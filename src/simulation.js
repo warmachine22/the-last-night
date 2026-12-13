@@ -16,7 +16,7 @@ import { updateHordeTactics } from './tactics.js';
 import { angleDelta, clamp, createWorld, direction, distance, random } from './world.js';
 
 export const STEP = 1 / 30;
-export const BUILD = '3.8.0';
+export const BUILD = '3.8.1';
 
 export const GUNS = {
   pistol: { name: 'Service pistol', capacities: [12, 16, 20, 24], reload: 1.45, interval: 0.28, range: 48, damage: 1, noise: 22, rounds: 1, spread: 0 },

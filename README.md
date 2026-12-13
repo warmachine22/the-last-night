@@ -25,7 +25,7 @@ The automatic ceiling lights stay off until the first shift and during Blackout.
 
 ### Wall switches
 
-Search raised walls with your flashlight for a yellow **AUX LIGHT** label. Get within 2.6 m, point either Quest controller and squeeze its trigger. On PC, center the panel and click or press E. On touch screens, tap Use. The lever drops and the four bars count down as a nearby light drains its battery. Each panel works once. A third activation cuts the oldest circuit. Every shift cuts power and deals new switches.
+Search raised walls with your flashlight for a yellow **AUX LIGHT** label. Get within 2.6 m, point either Quest controller and squeeze its trigger. On PC, center the panel and click or press E. On touch screens, tap Use. The lever clicks at the wall. Follow the electrical hum to a hanging light about 2–5.5 m away, off to either side or behind you. Four bars show the battery draining. Each panel works once. A third activation cuts the oldest circuit. Every shift cuts power and deals new switches.
 
 | Circuit | Chance | Battery life before the next shift |
 | --- | ---: | ---: |

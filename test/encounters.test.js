@@ -101,7 +101,7 @@ test('covering ground prevents a warning, and escaping on the deadline cancels i
 });
 
 function aimAt(run, c) {
-  const { x, z } = c.lamp;
+  const { x, z } = c.approach;
   const origin = { x, y: run.player.eyeHeight, z };
   const delta = [c.x - x, c.y - origin.y, c.z - z];
   const [dx, dy, dz] = delta.map((v) => v / Math.hypot(...delta));
@@ -112,7 +112,7 @@ function aimAt(run, c) {
 test('seeded switches are on reachable faces and redeal after each shift at every size', () => {
   for (const key of Object.keys(ARENA_SIZES)) {
     const run = isolated('breaker', key);
-    const sites = (run) => run.switches.map((c) => [c.x, c.z, c.mode, c.duration]);
+    const sites = (run) => run.switches.map((c) => [c.x, c.z, c.lamp, c.mode, c.duration]);
     assert.deepEqual(sites(run), sites(isolated('breaker', key)));
     if (key === 'grand') assert.ok([3, 4].includes(run.switches.length));
     if (key === 'vast') assert.ok([7, 9].includes(run.switches.length));
@@ -141,19 +141,48 @@ test('seeded switches are on reachable faces and redeal after each shift at ever
   }
 });
 
+test('wall lights pick distinct open patches to either side or behind the player in each layout', () => {
+  for (const key of Object.keys(ARENA_SIZES)) {
+    const directions = new Set();
+    for (let i = 0; i < 12; i++) {
+      const run = isolated('wiring-' + i, key);
+      for (let layout = 0; layout < 3; layout++) {
+        if (layout) {
+          run.time = run.arenaShift.nextAt - 0.01;
+          advance(run, 2);
+        }
+        assert.ok(run.switches.length);
+        for (const c of run.switches) {
+          const lamp = c.lamp;
+          assert.ok(distance(c, lamp) >= 2 && distance(c, lamp) <= 5.5);
+          assert.ok(!run.world.blocks(lamp.x, lamp.z, 0.6));
+          assert.ok(run.world.clearWalk(c.approach, lamp, 0.3));
+          assert.ok(run.world.arena.faces.every(f => distance(f.ceilingLamp, lamp) >= 1.6));
+          for (const other of run.switches) {
+            assert.ok(distance(lamp, other) >= 2);
+            if (other !== c) assert.ok(distance(lamp, other.lamp) >= 2.8);
+          }
+          directions.add(Math.sign((lamp.x - c.x) * c.nz - (lamp.z - c.z) * c.nx));
+        }
+      }
+    }
+    assert.equal(directions.size, 3, key);
+  }
+});
+
 test('click, E and controller presses share one-use batteries and two light slots', () => {
   const run = isolated('breaker');
   const [a, b, c] = run.switches;
   const aim = aimAt(run, a);
   const first = stepRun(run, { aim, fire: true, fireHeld: true });
-  assert.ok(first.some((e) => e.type === 'powerOn'));
+  assert.ok(first.some((e) => e.type === 'powerOn' && distance(e, a) === 0));
   assert.equal(run.metrics.shots, 0);
   assert.equal(run.panelTarget, a);
-  assert.ok(stepRun(run, { aim }).some((e) => e.type === 'powerBuzz'));
+  assert.ok(stepRun(run, { aim }).some((e) => e.type === 'powerBuzz' && distance(e, a.lamp) === 0));
   assert.ok(a.remaining < 1);
   stepRun(run, { aim: aimAt(run, b), interact: true });
   const third = stepRun(run, { panelRays: [aimAt(run, c)], panelClick: c });
-  assert.ok(third.some((e) => e.type === 'powerOff'));
+  assert.ok(third.some((e) => e.type === 'powerOff' && distance(e, a.lamp) === 0));
   assert.equal(a.remaining, 0);
   assert.ok(b.start && c.start);
   const again = stepRun(run, { aim: aimAt(run, a), interact: true });

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ARENA_HEIGHT } from './arena.js';
 import { clamp, random } from './world.js';
-import { circuitPower } from './encounters.js';
+import { circuitPower, LAMP_HEIGHT, PANEL_HEIGHT } from './encounters.js';
 import { ramp } from './kinematics.js';
 
 function coverMap() {
@@ -60,8 +61,9 @@ function coverMap() {
   return map;
 }
 
-// A shared draw per material, including all conduit runs and steel housings.
-function casing() {
+// The conduits disappear into the ceiling. Nothing on the wall gives
+// away which suspended fixture this panel powers.
+function housings() {
   const parts = [];
   const paint = (g, value) => {
     const color = new THREE.Color(value);
@@ -83,16 +85,20 @@ function casing() {
         [s * 0.105, 0.52, 0],
         [s * 0.059, 0.83, -0.076],
         [s * 0.06, 1.69, -0.079],
-        [s * 0.065, 1.89, 0.058],
-        [s * 0.07, 1.92, 0.54],
-        [s * 0.07, 1.93, 1.14],
+        [s * 0.07, ARENA_HEIGHT - PANEL_HEIGHT, -0.079],
       ].map((p) => new THREE.Vector3(...p)),
     );
     paint(new THREE.TubeGeometry(cable, 18, 0.014, 5, false), s === 1 ? 0xa45128 : 0x444941);
-    box(s * 0.45, 1.86, 1.15, 0.038, 0.16, 0.165, 0x4c4941);
   }
-  box(0, 1.9, 1.15, 1.06, 0.106, 0.21, 0x797e73);
-  return mergeGeometries(parts);
+  const panel = mergeGeometries(parts);
+  parts.length = 0;
+  const drop = ARENA_HEIGHT - LAMP_HEIGHT;
+  for (const s of [-1, 1]) {
+    box(s * 0.45, 0.04, 0, 0.038, 0.16, 0.165, 0x4c4941);
+    box(s * 0.38, drop / 2, 0, 0.024, drop, 0.024, 0x534b44);
+  }
+  box(0, 0.084, 0, 1.06, 0.106, 0.21, 0x797e73);
+  return { panel, fixture: mergeGeometries(parts) };
 }
 
 export function encounterArt(scene) {
@@ -107,8 +113,11 @@ export function encounterArt(scene) {
     return mesh;
   };
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.22 });
-  const boxes = batch(casing(), metal);
+  const { panel, fixture } = housings();
+  const boxes = batch(panel, metal);
   boxes.name = 'Emergency panels';
+  const fixtures = batch(fixture, metal);
+  fixtures.name = 'Emergency fixtures';
   const faces = batch(
     new THREE.PlaneGeometry(0.423, 0.566),
     new THREE.MeshStandardMaterial({ map: coverMap(), roughness: 0.58 }),
@@ -165,7 +174,7 @@ export function encounterArt(scene) {
   }
 
   let previous, previousTarget, previousActive, moving;
-  const batches = [boxes, faces, handles, tubes, bars];
+  const batches = [boxes, faces, handles, fixtures, tubes, bars];
   const anchor = new THREE.Matrix4();
   const at = (mesh, index, x, y, z, roll = 0) => {
     temp.position.set(x, y, z);
@@ -189,8 +198,8 @@ export function encounterArt(scene) {
         const light = pools[active++];
         light.position.copy(c.lamp);
         light.color.setHex(0xffe4a5);
-        light.distance = 5.15;
-        light.intensity = power * (settings.visibility ? 60 : 43);
+        light.distance = 4.6;
+        light.intensity = power * (settings.visibility ? 72 : 52);
       }
       if (!changed && !on && !previousActive) continue;
       const a = Math.atan2(c.nx, c.nz);
@@ -200,13 +209,16 @@ export function encounterArt(scene) {
       const thrown = c.start == null ? 0 : ramp(time - c.start, 0, 0.17);
       at(handles, i, 0, -0.03 - 0.12 * thrown, 0.134, 0.38 - 0.76 * thrown);
       handles.setColorAt(i, color.setHex(!c.remaining ? 0x4b4236 : c === run.panelTarget ? 0xffb544 : 0xe34c1a));
-      at(tubes, i, 0, 1.816, 1.15);
-      tubes.setColorAt(i, color.setHex(0xffe4a5).multiplyScalar(power * 3 + 0.003));
       for (let k = 0; k < 4; k++) {
         const ix = i * 4 + k;
         at(bars, ix, (k - 1.5) * 0.054, 0.077, 0.036);
         bars.setColorAt(ix, color.setHex(c.remaining <= k / 4 ? 0x0a0907 : on ? 0xffbc46 : 0x120e08));
       }
+      const yaw = Math.atan2(c.approach.x - c.lamp.x, c.approach.z - c.lamp.z);
+      anchor.makeRotationY(yaw).setPosition(c.lamp.x, c.lamp.y, c.lamp.z);
+      at(fixtures, i, 0, 0, 0);
+      at(tubes, i, 0, 0, 0);
+      tubes.setColorAt(i, color.setHex(0xffe4a5).multiplyScalar(power * 3 + 0.003));
     }
     if (changed || active || previousActive) {
       for (const m of batches) {

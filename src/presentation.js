@@ -662,7 +662,7 @@ export function createPresentation(scene, art, layouts) {
         const u=Math.sign(j-1.5)*(1.98+Math.floor(Math.abs(j-1.5))*(arena.sideLen*.42-1.98));
         place(girders,i*4+j,p.x+u*f.tx,p.y,p.z+u*f.tz,.18,4,.27,angleY);
       }
-      const pos=at(arena.apothem*.53,3.39);
+      const pos=v3().copy(f.ceilingLamp);
       lamps.push(pos);
       // Paired sagging electrical lines cross the aisles just below the ceiling.
       for (let wire=0; wire<2; wire++) {

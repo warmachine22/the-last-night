@@ -107,12 +107,44 @@ export function groundWarning(run, vr = false) {
   return '';
 }
 
+export const PANEL_HEIGHT = 1.31;
+export const LAMP_HEIGHT = 3.12;
+
 function battery(draw) {
   const n = draw();
   if (n < 0.3) return ['steady', 15 + draw() * 5];
   if (n < 0.7) return ['unstable', 10 + draw() * 6];
   if (n < 0.9) return ['fading', 8 + draw() * 6];
   return ['weak', 4 + draw() * 3];
+}
+
+// Look one or two cells along the aisle, across it, or diagonally into
+// an opening. Use the incoming layout while the old walls are still moving.
+function nearbyLamp(arena, panel, panels, draw) {
+  const { approach } = panel;
+  const cell = (dx, dz) => arena.tileGrid[approach.r + dz]?.[approach.c + dx];
+  const choices = [];
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const steps = Math.abs(dx) + Math.abs(dz);
+      if (!steps || steps > 2) continue;
+      const tile = cell(dx, dz);
+      if (!tile || tile.targetHeight || tile.nearDoor) continue;
+      const gap = distance(panel, tile);
+      if (gap < 2 || gap > 5.5) continue;
+      // Leave a clear view from the switch, including both corners of a diagonal.
+      if (steps === 2) {
+        if (cell(Math.sign(dx), 0)?.targetHeight !== 0 || cell(0, Math.sign(dz))?.targetHeight !== 0) continue;
+      }
+      if (arena.faces.some((f) => tile.x * f.nx + tile.z * f.nz > arena.apothem - 0.9)) continue;
+      if (arena.faces.some((f) => distance(f.ceilingLamp, tile) < 1.6)) continue;
+      if (panels.some((p) => distance(p.lamp, tile) < 2.8 || distance(p, tile) < 2)) continue;
+      choices.push(tile);
+    }
+  }
+  if (!choices.length) return null;
+  const { x, z } = choices[Math.floor(draw() * choices.length)];
+  return { x, y: LAMP_HEIGHT, z };
 }
 
 export function placeSwitches(run) {
@@ -123,6 +155,7 @@ export function placeSwitches(run) {
     player,
   } = run;
   const draw = random(run.seed + ':circuits:' + arenaShift.version);
+  const wiring = random(run.seed + ':lamps:' + arenaShift.version);
   const [low, high] =
     time < 180 ? [3, 4] : time < 480 ? [3, 5] : time < 900 ? [4, 6] : time < 1500 ? [5, 7] : [6, 8];
   const total = Math.max(1, Math.round((low + Math.floor(draw() * (high - low + 1))) * (arena.diameter / 40) ** 2));
@@ -150,24 +183,27 @@ export function placeSwitches(run) {
         nx,
         nz,
         x: tile.x + face * nx,
-        y: 1.31,
+        y: PANEL_HEIGHT,
         z: tile.z + face * nz,
-        lamp: { x: open.x, y: 3.12, z: open.z },
+        approach: open,
         order: draw(),
       });
     }
   }
   candidates.sort((a, b) => a.order - b.order);
   // Bias one circuit toward the player's neighbourhood on larger floors.
-  const nearby = candidates.find((c) => distance(c.lamp, player) < 8);
+  const nearby = candidates.find((c) => distance(c.approach, player) < 8);
   if (nearby) candidates.unshift(nearby);
   const panels = [];
   for (const separation of [6, 3, 0]) {
     for (const c of candidates) {
       if (panels.length === total) return panels;
-      if (panels.some((p) => p.tile === c.tile || distance(p.lamp, c.lamp) < Math.max(1, separation))) continue;
+      if (panels.some((p) => p.tile === c.tile || distance(p.approach, c.approach) < Math.max(1, separation))) continue;
+      if (panels.some((p) => distance(p.lamp, c) < 2)) continue;
+      const lamp = nearbyLamp(arena, c, panels, wiring);
+      if (!lamp) continue;
       const [mode, duration] = battery(draw);
-      panels.push({ ...c, mode, duration, seed: draw() * 100, start: null, remaining: 1 });
+      panels.push({ ...c, lamp, mode, duration, seed: draw() * 100, start: null, remaining: 1 });
     }
   }
   return panels;

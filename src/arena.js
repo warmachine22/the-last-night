@@ -85,6 +85,7 @@ export function createArena(seed, { diameter = 24, cellSize = 2.2 } = {}) {
       tz,
       cx: nx * apothem,
       cz: nz * apothem,
+      ceilingLamp: { x: nx * apothem * 0.53, y: 3.39, z: nz * apothem * 0.53 },
       spawnX: nx * (apothem + 1.15),
       spawnZ: nz * (apothem + 1.15),
       entryX: nx * Math.max(2, apothem - cellSize * 0.9),

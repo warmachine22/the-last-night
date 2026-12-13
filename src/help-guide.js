@@ -16,7 +16,7 @@ export function renderHelpGuide(target) {
     ),
     section(
       'Emergency lights',
-      '<p>Sweep the raised walls for an AUX LIGHT panel. Get close and point either controller at it, then squeeze the trigger. On PC, center it and click or press E. Four bars show the charge. Each light lasts only a few seconds. The next shift cuts the power and moves the switches.</p>',
+      '<p>Sweep the raised walls for an AUX LIGHT panel. Get close and point either controller at it, then squeeze the trigger. On PC, center it and click or press E. Listen for the hum to find which nearby light came on. Four bars show the remaining charge. The next shift cuts the power and moves the switches.</p>',
     ),
     section(
       'The Buried',
